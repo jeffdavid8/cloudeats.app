@@ -267,9 +267,6 @@ function neighborhub_render_body(&$app)
   $currentPage = $app->get('page');
   $merchant = $app->get('merchant');
   $merchantId = $app->get('merchant_id', null);
-  
-  // Log the routing context
-  error_log("neighborhub_render_body: view=$currentView, page=$currentPage");
 
   if (($app->get('show_header_shopping_basket')) && ($merchantId) && ($merchant->status == 'online')) {
     render('components/shopping_cart_init_js.php');
