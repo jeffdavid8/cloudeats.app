@@ -66,6 +66,7 @@ $testFiles = scanTestFiles($testDirectory);
                     <span class="badge green" style="float: right;">
                         <?php echo count($testFiles); ?> test files
                     </span>
+                    <p><a href="?app=admin&amp;p=holodeck">Holodeck checkout preview</a></p>
                 </span>
                 
                 <?php if (!$composerInstalled): ?>
@@ -397,4 +398,3 @@ $testFiles = scanTestFiles($testDirectory);
     font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', 'Courier New', monospace;
 }
 </style>
-

@@ -1,0 +1,42 @@
+services:
+  imitation-db:
+    image: mysql:8.0
+    network_mode: none
+    environment:
+      MYSQL_DATABASE: holodeck_imitation
+      MYSQL_USER: holodeck_imitation
+      MYSQL_PASSWORD: holodeck-isolated-fixture-only
+      MYSQL_ROOT_PASSWORD: holodeck-isolated-root-only
+    volumes:
+      - imitation-data:/var/lib/mysql
+      - imitation-socket:/var/run/mysqld
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql --protocol=socket -u \"$$MYSQL_USER\" \"$$MYSQL_DATABASE\" -e 'SELECT 1' > /dev/null 2>&1"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 30s
+
+  results-db:
+    image: mysql:8.0
+    network_mode: none
+    environment:
+      MYSQL_DATABASE: holodeck_results
+      MYSQL_USER: holodeck_results
+      MYSQL_PASSWORD: holodeck-isolated-fixture-only
+      MYSQL_ROOT_PASSWORD: holodeck-isolated-root-only
+    volumes:
+      - results-data:/var/lib/mysql
+      - results-socket:/var/run/mysqld
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql --protocol=socket -u \"$$MYSQL_USER\" \"$$MYSQL_DATABASE\" -e 'SELECT 1' > /dev/null 2>&1"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 30s
+
+volumes:
+  imitation-data:
+  imitation-socket:
+  results-data:
+  results-socket:

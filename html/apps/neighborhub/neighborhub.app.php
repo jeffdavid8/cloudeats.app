@@ -54,6 +54,7 @@ function neighborhub_info(&$app)
       'apps/neighborhub/css/merchant-operational-status.css',
     ),
     'scripts' => array(
+      'apps/neighborhub/js/websocket-manager.js',
       'apps/neighborhub/js/neighborhub.init.js',
       'apps/neighborhub/js/merchant-operational-status.js',
       'apps/neighborhub/js/merchant-sidenav.js',
@@ -85,6 +86,7 @@ function neighborhub_init(&$app)
   $app->includeModel('menucategory'); // Include class if using custom loader
   $app->includeModel('menuitem'); // Include class if using custom loader
   $app->includeModel('product');
+  $app->includeModel('notification'); // Phase 2: Notification system
 
   //$landing_page = ((get_var('view', 'customer') === 'customer') && !$customer) ? 'onboarding' : 'dashboard';
   $landing_page = 'onboarding';
@@ -202,9 +204,9 @@ function neighborhub_init(&$app)
           $newCustomerId = Customer::create($new_customer);
           $customer = Customer::getCustomerById($newCustomerId);
         }
-      } elseif ($page === 'dashboard') {
-        session_notify('Access Denied: You must be logged in to access your dashboard.', 'error');
-        header('Location: ?p=login&return=' . rawurlencode('?view=customer&p=dashboard'), true, 302);
+      } elseif (in_array($page, ['dashboard'])) {
+        session_notify('Access Denied: You must be logged in to access this page.', 'error');
+        header('Location: ?p=login&return=' . rawurlencode('?view=customer&p=' . $page), true, 302);
         exit;
       }
 
@@ -265,6 +267,9 @@ function neighborhub_render_body(&$app)
   $currentPage = $app->get('page');
   $merchant = $app->get('merchant');
   $merchantId = $app->get('merchant_id', null);
+  
+  // Log the routing context
+  error_log("neighborhub_render_body: view=$currentView, page=$currentPage");
 
   if (($app->get('show_header_shopping_basket')) && ($merchantId) && ($merchant->status == 'online')) {
     render('components/shopping_cart_init_js.php');
@@ -464,6 +469,69 @@ function neighborhub_render_body(&$app)
           $templatePath = $customerDir . 'customer_dashboard.php';
           break;
 
+        // 🌟 NEW: Customer Scheduled Orders Page
+        case 'scheduled_orders':
+          $app->includeModel('order');
+          $customer = $app->get('customer');
+          $customerId = (is_object($customer) && isset($customer->id)) ? $customer->id : 0;
+
+          if ($customerId) {
+            try {
+              $pdo = $app->getDatabase();
+              $stmt = $pdo->prepare('
+                SELECT 
+                  o.id,
+                  o.order_number,
+                  o.customer_id,
+                  o.merchant_id,
+                  o.total_amount,
+                  o.subtotal_amount,
+                  o.delivery_fee,
+                  o.processing_fee,
+                  o.sandbox_mode,
+                  o.scheduled_for,
+                  o.scheduled_status,
+                  o.scheduled_reason,
+                  o.created_at,
+                  o.delivery_address,
+                  m.name as merchant_name,
+                  c.name as customer_name
+                FROM neighborhub_orders o
+                LEFT JOIN neighborhub_merchants m ON o.merchant_id = m.id
+                LEFT JOIN neighborhub_customers c ON o.customer_id = c.id
+                WHERE o.customer_id = ? 
+                  AND o.scheduled_status = ?
+                ORDER BY o.created_at DESC
+                LIMIT 50
+              ');
+              $stmt->execute([$customerId, 'active']);
+              $scheduledOrders = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+              // Fetch items for each order
+              foreach ($scheduledOrders as &$order) {
+                $itemStmt = $pdo->prepare('
+                  SELECT 
+                    id, product_id, product_name, quantity, 
+                    price_at_order, meta, category_name, category_status
+                  FROM neighborhub_order_items
+                  WHERE order_id = ?
+                ');
+                $itemStmt->execute([$order['id']]);
+                $order['items'] = $itemStmt->fetchAll(PDO::FETCH_ASSOC);
+              }
+
+              $app->set('scheduled_orders', $scheduledOrders);
+            } catch (Exception $e) {
+              error_log('neighborhub.app.php scheduled_orders page error: ' . $e->getMessage());
+              $app->set('scheduled_orders', []);
+            }
+          } else {
+            $app->set('scheduled_orders', []);
+          }
+
+          $templatePath = $customerDir . 'scheduled_orders.php';
+          break;
+
         case 'settings':
           $templatePath = $customerDir . 'customer_settings.php';
           break;
@@ -481,6 +549,10 @@ function neighborhub_render_body(&$app)
           $templatePath = 'public.splash.php';
           break;
 
+        case 'notifications_center':
+          $customerDir = '';
+          $templatePath = 'notifications_center.php';
+
         default:
           break;
       }
@@ -492,21 +564,33 @@ function neighborhub_render_body(&$app)
   }
 
   // Render the template if it exists
-  if ($templatePath && file_exists($app->app_path . '/views/pages/' . $templatePath)) {
-    $app->render('pages/' . $templatePath, $vars);
-  } elseif (file_exists($app->dir . '/views/pages/' . $currentPage . '.php')) {
+  if ($templatePath) {
+    if (file_exists($app->app_dir . '/views/pages/' . $templatePath)) {
+      try {
+        $app->render('pages/' . $templatePath, $vars);
+      } catch (Throwable $e) {
+        echo '<div class="nh-alert nh-alert-error" style="color: red; padding: 1rem;">';
+        echo '<h3>Template Render Error</h3>';
+        echo '<p>' . htmlspecialchars($e->getMessage()) . '</p>';
+        echo '</div>';
+        error_log("Template render error: " . $e->getMessage());
+      }
+    }
+  }
+  
+  if ($templatePath === null && file_exists($app->app_dir . '/views/pages/' . $currentPage . '.php')) {
     $app->render('pages/' . $currentPage . '.php', $vars);
-  } else {
+  } elseif ($templatePath === null && !file_exists($app->app_dir . '/views/pages/' . $currentPage . '.php')) {
     // Fallback error message
     echo '<div class="nh-alert nh-alert-error">';
     echo '<div class="nh-alert-icon">✕</div>';
     echo '<div class="nh-alert-content">';
     echo '<h3>Template Not Found</h3>';
     echo '<p>The requested view template could not be located.</p>';
-    echo '<p>Expected path: <code>' . htmlspecialchars($app->app_path . '/views/pages/' . $templatePath) . '</code></p>';
+    echo '<p>Expected path: <code>' . htmlspecialchars($app->app_dir . '/views/pages/' . $templatePath) . '</code></p>';
     echo '</div>';
     echo '</div>';
-    error_log("Template not found: " . $app->app_path . '/views/pages/' . $templatePath);
+    error_log("Template not found: " . $app->app_dir . '/views/pages/' . $templatePath);
   }
 
   echo '</div>';
@@ -613,9 +697,14 @@ function neighborhub_init_admin_context(&$app)
         $pendingOrders = Order::getOrdersByMerchantId($merchantId, 'PENDING_CONFIRMATION', 50, 0, true, 'components/cards/pending_order_card.php');
         $confirmedOrders = Order::getOrdersByMerchantId($merchantId, 'CONFIRMED', 50, 0, true, 'components/cards/confirmed_order_card.php');
         $readyOrders = Order::getOrdersByMerchantId($merchantId, 'READY_FOR_PICKUP', 50, 0, true, 'components/cards/ready_order_card.php');
+        
+        // 🌟 NEW: Get scheduled orders (waiting for merchant acceptance)
+        $scheduledOrders = Order::getOrdersByMerchantId($merchantId, 'SCHEDULED_PENDING', 50, 0, true, 'components/cards/scheduled_order_card.php');
+        
         $app->set('pending_orders', $pendingOrders);
         $app->set('confirmed_orders', $confirmedOrders);
         $app->set('ready_orders', $readyOrders);
+        $app->set('scheduled_orders', $scheduledOrders);  // 🌟 NEW
 
         $staffTeam = Merchant::getStaffRelations($merchantId);
         $app->set('staff_team', $staffTeam);
@@ -778,22 +867,34 @@ function neighborhub_init_customer_context(&$app)
     }
     $app->set('storefront_config', MerchantStorefront::getByMerchantId((int)$merchantId, $storefrontConfiguration));
 
-    $image = $merchant->image_url;
-    $image_info = getimagesize($image);
-    list($width, $height, $image_type, $attr) = $image_info;
-    $default_site_name = isset($app->config['site_name']) ? $app->config['site_name'] : 'CloudEats.app';
-    $merchant_title = ($merchant && isset($merchant->business_name)) ? $merchant->business_name . ' | ' . $merchant->address() : $default_site_name;
-    $meta = array(
-      'title' => $merchant_title,
-      'description' => (isset($merchant->description)) ? $merchant->description : '',
-      'keywords' => (isset($merchant->keywords)) ? $merchant->keywords : '',
-      'type' => 'article',
-      'og:type' => 'article',
-      'image' => $image,
-      'image_width' => $width,
-      'image_height' => $height,
-      'image_type' => $image_info['mime'],
-    );
+    if ($merchant->image_url) {
+      $image = $merchant->image_url;
+      $image_info = getimagesize($image);
+      list($width, $height, $image_type, $attr) = $image_info;
+      $default_site_name = isset($app->config['site_name']) ? $app->config['site_name'] : 'CloudEats.app';
+      $merchant_title = ($merchant && isset($merchant->business_name)) ? $merchant->business_name . ' | ' . $merchant->address() : $default_site_name;
+      $meta = array(
+        'title' => $merchant_title,
+        'description' => (isset($merchant->description)) ? $merchant->description : '',
+        'keywords' => (isset($merchant->keywords)) ? $merchant->keywords : '',
+        'type' => 'article',
+        'og:type' => 'article',
+        'image' => $image,
+        'image_width' => $width,
+        'image_height' => $height,
+        'image_type' => $image_info['mime'],
+      );
+    } else {
+      $default_site_name = isset($app->config['site_name']) ? $app->config['site_name'] : 'CloudEats.app';
+      $merchant_title = ($merchant && isset($merchant->business_name)) ? $merchant->business_name . ' | ' . $merchant->address() : $default_site_name;
+      $meta = array(
+        'title' => $merchant_title,
+        'description' => (isset($merchant->description)) ? $merchant->description : '',
+        'keywords' => (isset($merchant->keywords)) ? $merchant->keywords : '',
+        'type' => 'article',
+        'og:type' => 'article',
+      );
+    }
 
     $productId = get_var('product_id', false);
     $product = Product::getProductWithGallery($productId, 'object');
@@ -992,9 +1093,14 @@ function neighborhub_init_merchant_context(&$app, $merchantId = null)
     $pendingOrders = Order::getOrdersByMerchantId($merchantId, 'PENDING_CONFIRMATION', 50, 0, true, 'components/cards/pending_order_card.php');
     $confirmedOrders = Order::getOrdersByMerchantId($merchantId, 'CONFIRMED', 50, 0, true, 'components/cards/confirmed_order_card.php');
     $readyOrders = Order::getOrdersByMerchantId($merchantId, 'READY_FOR_PICKUP', 50, 0, true, 'components/cards/ready_order_card.php');
+    
+    // 🌟 NEW: Load scheduled orders (waiting for merchant to accept)
+    $scheduledOrders = Order::getOrdersByMerchantId($merchantId, 'SCHEDULED_PENDING', 50, 0, true, 'components/cards/scheduled_order_card.php');
+    
     $app->set('pending_orders', $pendingOrders ? $pendingOrders : array());
     $app->set('confirmed_orders', $confirmedOrders ? $confirmedOrders : array());
     $app->set('ready_orders', $readyOrders ? $readyOrders : array());
+    $app->set('scheduled_orders', $scheduledOrders ? $scheduledOrders : array());  // 🌟 NEW
 
     // Load merchant product catalog
     $productCatalog = Product::getProductsByMerchant($merchant_id);
@@ -1135,7 +1241,7 @@ function neighborhub_init_courier_context(&$app)
                 m.business_name, m.latitude as merchant_lat, m.longitude as merchant_lng
             FROM neighborhub_orders o
             JOIN neighborhub_merchants m ON o.merchant_id = m.id
-            WHERE o.state = 'READY_FOR_PICKUP' AND o.locked_by_courier_id IS NULL
+            WHERE o.state = 'READY_FOR_PICKUP' AND o.delivery_requested = 1 AND o.locked_by_courier_id IS NULL
             ORDER BY o.created_at ASC
             LIMIT 50"
     );
@@ -1479,6 +1585,9 @@ function neighborhub_install_db()
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       type VARCHAR(50) DEFAULT 'default',
       meta JSON NOT NULL,
+      scheduled_for DATETIME NULL COMMENT 'When customer wants order fulfilled. NULL = ASAP when merchant opens',
+      scheduled_status VARCHAR(20) DEFAULT 'active' CHECK(scheduled_status IN ('active', 'cancelled', 'confirmed')) COMMENT 'active=awaiting confirmation, confirmed=accepted by merchant, cancelled=customer cancelled',
+      scheduled_reason VARCHAR(50) DEFAULT 'merchant_offline' CHECK(scheduled_reason IN ('merchant_offline', 'no_active_menu', 'customer_preference')) COMMENT 'Why order was scheduled',
       FOREIGN KEY (merchant_id) REFERENCES neighborhub_merchants(id) ON DELETE CASCADE,
       FOREIGN KEY (courier_id) REFERENCES neighborhub_couriers(id) ON DELETE SET NULL,
       FOREIGN KEY (locked_by_courier_id) REFERENCES neighborhub_couriers(id) ON DELETE SET NULL
@@ -1572,8 +1681,39 @@ function neighborhub_install_db()
     CREATE INDEX idx_nh_orders_merch ON neighborhub_orders(merchant_id, state);
     CREATE INDEX idx_nh_orders_cour ON neighborhub_orders(courier_id, state);
     CREATE INDEX idx_nh_orders_state_time ON neighborhub_orders(state, created_at);
+    CREATE INDEX idx_nh_orders_scheduled ON neighborhub_orders(merchant_id, scheduled_status, scheduled_for);
     CREATE INDEX idx_nh_cour_geo ON neighborhub_couriers(status, latitude, longitude);
     CREATE INDEX idx_nh_track_order ON neighborhub_delivery_tracking(order_id, created_at);
+
+    -- Phase 2: Notifications
+    DROP TABLE IF EXISTS neighborhub_notifications;
+    
+    CREATE TABLE IF NOT EXISTS neighborhub_notifications (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      uuid VARCHAR(36) UNIQUE NOT NULL,
+      recipient_id INT NOT NULL COMMENT 'User ID of the recipient (merchant user or customer)',
+      recipient_type VARCHAR(20) NOT NULL COMMENT 'merchant or customer',
+      notification_type VARCHAR(50) NOT NULL COMMENT 'scheduled_order_placed, scheduled_order_accepted, etc',
+      order_id INT COMMENT 'Related order ID, if applicable',
+      title VARCHAR(255) NOT NULL,
+      message TEXT NOT NULL,
+      action_url VARCHAR(2048) COMMENT 'URL to redirect to when clicked',
+      icon VARCHAR(50) COMMENT 'icon-class or emoji',
+      priority VARCHAR(20) DEFAULT 'normal' CHECK(priority IN ('low', 'normal', 'high', 'urgent')),
+      status VARCHAR(20) DEFAULT 'unread' CHECK(status IN ('unread', 'read', 'dismissed', 'archived')),
+      metadata JSON COMMENT 'Additional context',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      read_at DATETIME NULL,
+      dismissed_at DATETIME NULL,
+      expires_at DATETIME NULL COMMENT 'When notification should be auto-removed',
+      FOREIGN KEY (order_id) REFERENCES neighborhub_orders(id) ON DELETE CASCADE,
+      KEY idx_notif_recipient (recipient_id, recipient_type, status),
+      KEY idx_notif_created (created_at DESC),
+      KEY idx_notif_order (order_id),
+      KEY idx_notif_unread (recipient_id, status, created_at),
+      KEY idx_notif_expires (expires_at),
+      KEY idx_notif_type (notification_type, created_at)
+    );
     ";
 
 

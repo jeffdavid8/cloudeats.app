@@ -148,6 +148,10 @@ if ($spotlightProductId && isset($menus[$activeMenuId]['categories'])) {
     padding-top: 6rem;
   }
 
+  body.nh-has-operational-status {
+    padding-top: 8rem;
+  }
+
   .nightMode .btn,
   .nightMode .btn-flat,
   .nightMode .btn-large {
@@ -424,7 +428,7 @@ if ($spotlightProductId && isset($menus[$activeMenuId]['categories'])) {
   }
 
   /* Sidebar Title Header */
-  .secondary-category-menu .menu-title {
+  .secondary-category-menu .menu-title {                    
     font-size: 0.85rem;
     font-weight: 800;
     text-transform: uppercase;

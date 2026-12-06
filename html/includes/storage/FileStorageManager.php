@@ -21,6 +21,9 @@ class FileStorageManager
     // Helper to fetch secrets from Google Secret Manager
     public function getSecret($secretName, $version = 'latest')
     {
+        if (getenv('HOLODECK_INSTANCE') === '1') {
+            throw new RuntimeException('Holodeck cannot access external secrets.');
+        }
         if (!isCloudRun()) return null;
         try {
             $client = new Google\Cloud\SecretManager\V1\Client\SecretManagerServiceClient();
@@ -81,6 +84,7 @@ class FileStorageManager
      */
     public static function getInstance($storageType = null, $config = [])
     {
+        self::assertHolodeckProvider($storageType ?? self::STORAGE_LOCAL, $config);
         if (self::$instance === null) {
             self::$instance = new self($storageType, $config);
         }
@@ -92,6 +96,7 @@ class FileStorageManager
      */
     private function initializeProvider($storageType, $config = [])
     {
+        self::assertHolodeckProvider($storageType, $config);
         $providerConfig = array_merge($this->config['providers'][$storageType] ?? [], $config);
 
         switch ($storageType) {
@@ -211,6 +216,7 @@ error_log("Provider type: " . $this->provider->getProviderType());
      */
     public function copyToProvider($category, $filename, $targetStorageType, $targetConfig = [])
     {
+        self::assertHolodeckProvider($targetStorageType, $targetConfig);
         try {
             // Get file from current provider
             $sourceFile = $this->getFile($category, $filename);
@@ -244,6 +250,7 @@ error_log("Provider type: " . $this->provider->getProviderType());
      */
     public function migrateToProvider($targetStorageType, $targetConfig = [], $progressCallback = null)
     {
+        self::assertHolodeckProvider($targetStorageType, $targetConfig);
         try {
             $results = [
                 'success' => true,
@@ -298,6 +305,9 @@ error_log("Provider type: " . $this->provider->getProviderType());
      */
     public function switchProvider($storageType, $config = [])
     {
+        if (getenv('HOLODECK_INSTANCE') === '1') {
+            throw new RuntimeException('Holodeck cannot change storage provider configuration.');
+        }
         $this->initializeProvider($storageType, $config);
 
         // Update config
@@ -524,6 +534,7 @@ error_log("Provider type: " . $this->provider->getProviderType());
      */
     private function createProvider($storageType, $config = [])
     {
+        self::assertHolodeckProvider($storageType, $config);
         $providerConfig = array_merge($this->config['providers'][$storageType] ?? [], $config);
 
         switch ($storageType) {
@@ -541,6 +552,18 @@ error_log("Provider type: " . $this->provider->getProviderType());
      */
     private function loadConfig()
     {
+        if (getenv('HOLODECK_INSTANCE') === '1') {
+            require_once __DIR__ . '/../classes/HolodeckStorage.class.php';
+            return [
+                'default_provider' => self::STORAGE_LOCAL,
+                'providers' => [
+                    self::STORAGE_LOCAL => [
+                        'base_path' => HolodeckStorage::root(),
+                        'public_url_base' => '/api/file.php?f=',
+                    ],
+                ],
+            ];
+        }
         /*
         if (isCloudRun()) {
             $projectId = getenv('GOOGLE_CLOUD_PROJECT');
@@ -592,6 +615,13 @@ error_log("Provider type: " . $this->provider->getProviderType());
             ]
         ];
         return $config;
+    }
+
+    private static function assertHolodeckProvider($storageType, $config): void
+    {
+        if (getenv('HOLODECK_INSTANCE') === '1' && ($storageType !== self::STORAGE_LOCAL || $config !== [])) {
+            throw new RuntimeException('Holodeck only permits its configured local storage provider.');
+        }
     }
 
     /**

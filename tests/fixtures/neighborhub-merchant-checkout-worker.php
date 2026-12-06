@@ -33,7 +33,7 @@ class Merchant
     {
         return (object)[
             'sandbox_mode' => 1,
-            'delivery_assignment_mode' => 'disabled',
+            'delivery_assignment_mode' => self::$mode === 'manual-delivery' ? 'manual' : 'disabled',
             'platform_flat_fee' => 0,
             'platform_fee_rate' => 0.04,
         ];
@@ -76,6 +76,8 @@ function config($key)
 }
 
 $mode = $argv[1] ?? 'success';
+putenv('STRIPE_SECRET_KEY');
+require_once __DIR__ . '/../../html/apps/neighborhub/includes/models/order.model.php';
 Merchant::$mode = $mode;
 Menu::$mode = $mode;
 $GLOBALS['neighborhub_test_app'] = new App();
@@ -95,16 +97,24 @@ $_POST = [
         ]],
     ],
     'totals' => ['tips' => 0],
-    'delivery' => false,
-    'delivery_address' => '',
-    'delivery_lat' => '',
-    'delivery_lon' => '',
-    'delivery_notes' => '',
+    'delivery' => $mode === 'manual-delivery',
+    'delivery_address' => $mode === 'manual-delivery' ? '123 Synthetic Street' : '',
+    'delivery_lat' => $mode === 'manual-delivery' ? 30.0 : '',
+    'delivery_lon' => $mode === 'manual-delivery' ? -97.0 : '',
+    'delivery_notes' => $mode === 'manual-delivery' ? 'Ring bell' : '',
     'customer_phone' => '',
-    'return_url' => 'https://example.test/?app=neighborhub&view=merchant&p=pos&merchant_id=10',
-    'cancel_url' => 'https://example.test/?app=neighborhub&view=merchant&p=pos&merchant_id=10',
+    'return_url' => $mode === 'manual-delivery'
+        ? 'https://example.test/?app=neighborhub&view=customer&p=dashboard'
+        : 'https://example.test/?app=neighborhub&view=merchant&p=pos&merchant_id=10',
+    'cancel_url' => $mode === 'manual-delivery'
+        ? 'https://example.test/?app=neighborhub&view=customer&p=dashboard'
+        : 'https://example.test/?app=neighborhub&view=merchant&p=pos&merchant_id=10',
 ];
 $_REQUEST = ['action' => 'create_checkout_session'];
+if ($mode === 'guest-delivery') {
+    $_GET = ['action' => 'accept_delivery'];
+    $_REQUEST = $_GET;
+}
 $_SESSION = [];
 
 register_shutdown_function(static function (): void {

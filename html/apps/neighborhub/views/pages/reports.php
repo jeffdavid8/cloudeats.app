@@ -48,11 +48,11 @@ $reportTitle = $roleTitles[$reportView] ?? 'NeighborHub Reports';
       <h4><?= htmlspecialchars($reportTitle, ENT_QUOTES, 'UTF-8') ?></h4>
       <p class="grey-text">Filter your authorized order history and download a CSV or JSON report.</p>
       <?php if (in_array($reportView, ['admin', 'merchant'], true)): ?>
-        <p class="grey-text">Payout values are estimates based on amounts recorded at checkout and may differ from settlement adjustments.</p>
+        <p class="grey-text">Payout values are estimates for Stripe orders and may differ from settlement adjustments. Cash and external-terminal payments are collected separately and are not platform payouts.</p>
       <?php endif; ?>
     </div>
     <div class="col s12 m4 right-align">
-      <a class="btn-flat" href="/?app=neighborhub&p=dashboard&view=<?= rawurlencode($reportView) ?>">Back to dashboard</a>
+      <a class="btn-flat" href="/?app=neighborhub&p=dashboard&view=<?= rawurlencode($reportView) ?>&merchant_id=<?= intval($merchantId) ?>">Back to dashboard</a>
     </div>
   </div>
 

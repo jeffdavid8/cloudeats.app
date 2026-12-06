@@ -62,9 +62,46 @@ All endpoints require admin authentication:
   - Returns top pages by view count (max 50)
 
 ### 4. Data Storage
-**Files Created Automatically**:
-- `html/json/analytics_visits.json` - Individual visit records
-- `html/json/analytics_daily.json` - Aggregated daily statistics
+Analytics uses local files in `STORAGE_PATH/analytics`, outside the web root:
+
+- `analytics_visits.json` - Individual visit records
+- `analytics_daily.json` - Aggregated daily statistics
+- `analytics_searches.json` - Search queries
+- `analytics_errors.json` - Error records
+
+The directory is created on first use when the application can write to the
+storage root. Otherwise create it with permissions for the application user.
+Keep the directory private: records can include usernames, session identifiers,
+searches and IP addresses. The storage root must not be web-accessible. Docker
+builds exclude analytics data from the image.
+
+This is **local filesystem storage**, not the configured Google Cloud Storage
+provider. Provide a persistent writable volume if history must survive container
+replacement. Multiple writers must share a filesystem supporting `flock` and
+atomic rename; separate container-local filesystems do not share data or locks.
+Read-modify-write updates are locked per dataset operation, but updates to
+separate files are not transactional if a process crashes.
+
+#### Importing existing history
+
+The new location does not automatically read old files. To preserve history,
+stop all old and new application writers and, before the new application writes
+any analytics, run the following from a checkout with PHP, using the paths
+visible on that machine:
+
+```powershell
+php cmd\migrate-analytics.php --yes C:\docker-dev\cloudeats.app\html\json C:\docker-dev\cloudeats.app\storage
+```
+
+The command validates and copies existing `analytics_*.json` datasets without
+deleting the originals. It refuses to overwrite any existing destination
+dataset, and is unavailable in Holodeck mode. Run it as the application user, or
+set the resulting directory and file ownership so that user can read and write
+them. If an I/O failure interrupts an import, it reports files already copied;
+inspect the destination and resolve the partial import before retrying. Verify
+the admin analytics data, then securely remove or restrict the old files
+separately: the old `html/json` location may be publicly accessible. Do not copy
+legacy data into Holodeck.
 
 **Data Collected Per Visit**:
 ```json
@@ -180,7 +217,7 @@ $analytics->trackPageView([
 - Top Searches dashboard shows most popular queries
 - Average result counts per query
 - API Endpoint: `/?api=admin&action=analytics_top_searches`
-- Data stored in: `html/json/analytics_searches.json`
+- Data stored in: `STORAGE_PATH/analytics/analytics_searches.json`
 
 ### Error Rate Integration
 - Automatic error tracking and logging
@@ -190,7 +227,7 @@ $analytics->trackPageView([
 - API Endpoints:
   - `/?api=admin&action=analytics_error_stats`
   - `/?api=admin&action=analytics_error_log_tail`
-- Data stored in: `html/json/analytics_errors.json`
+- Data stored in: `STORAGE_PATH/analytics/analytics_errors.json`
 
 ## Future Enhancements (Optional)
 

@@ -4,26 +4,13 @@ namespace MediaBrain\Services;
 
 class AnalyticsService {
     private static $instance = null;
-    private $dataFile;
-    private $dailyStatsFile;
+    private AnalyticsStorage $storage;
     
     private function __construct() {
-        $this->dataFile = __DIR__ . '/../../json/analytics_visits.json';
-        $this->dailyStatsFile = __DIR__ . '/../../json/analytics_daily.json';
-        
-        // Ensure directory exists
-        $dir = dirname($this->dataFile);
-        if (!is_dir($dir)) {
-            mkdir($dir, 0755, true);
+        if (!defined('STORAGE_PATH')) {
+            throw new \RuntimeException('Analytics requires the configured storage root.');
         }
-        
-        // Initialize files if they don't exist
-        if (!file_exists($this->dataFile)) {
-            file_put_contents($this->dataFile, json_encode([]));
-        }
-        if (!file_exists($this->dailyStatsFile)) {
-            file_put_contents($this->dailyStatsFile, json_encode([]));
-        }
+        $this->storage = new AnalyticsStorage(STORAGE_PATH);
     }
     
     public static function getInstance() {
@@ -67,92 +54,56 @@ class AnalyticsService {
     }
     
     private function storeVisit($visit) {
-        $visits = $this->loadVisits();
-        $visits[] = $visit;
-        
-        // Keep only last 10,000 visits to prevent file bloat
-        if (count($visits) > 10000) {
-            $visits = array_slice($visits, -10000);
-        }
-        
-        file_put_contents($this->dataFile, json_encode($visits, JSON_PRETTY_PRINT));
+        $this->storage->update('visits', static function (array $visits) use ($visit): array {
+            $visits[] = $visit;
+            return array_slice($visits, -10000);
+        });
     }
     
     private function updateDailyStats($visit) {
-        $stats = $this->loadDailyStats();
-        $date = date('Y-m-d', $visit['timestamp']);
-        
-        if (!isset($stats[$date])) {
-            $stats[$date] = [
-                'date' => $date,
-                'total_visits' => 0,
-                'unique_visitors' => [],
-                'pages' => [],
-                'browsers' => [],
-                'devices' => [],
-                'authenticated_visits' => 0,
-                'anonymous_visits' => 0,
-            ];
-        }
-        
-        $stats[$date]['total_visits']++;
-        
-        // Track unique visitors by IP
-        if (!in_array($visit['ip'], $stats[$date]['unique_visitors'])) {
-            $stats[$date]['unique_visitors'][] = $visit['ip'];
-        }
-        
-        // Track page views
-        $page = $visit['page'];
-        if (!isset($stats[$date]['pages'][$page])) {
-            $stats[$date]['pages'][$page] = 0;
-        }
-        $stats[$date]['pages'][$page]++;
-        
-        // Track browsers
-        $browser = $visit['browser'];
-        if (!isset($stats[$date]['browsers'][$browser])) {
-            $stats[$date]['browsers'][$browser] = 0;
-        }
-        $stats[$date]['browsers'][$browser]++;
-        
-        // Track devices
-        $device = $visit['device_type'];
-        if (!isset($stats[$date]['devices'][$device])) {
-            $stats[$date]['devices'][$device] = 0;
-        }
-        $stats[$date]['devices'][$device]++;
-        
-        // Track auth status
-        if ($visit['is_authenticated']) {
-            $stats[$date]['authenticated_visits']++;
-        } else {
-            $stats[$date]['anonymous_visits']++;
-        }
-        
-        // Keep only last 90 days
-        if (count($stats) > 90) {
-            ksort($stats);
-            $stats = array_slice($stats, -90, null, true);
-        }
-        
-        file_put_contents($this->dailyStatsFile, json_encode($stats, JSON_PRETTY_PRINT));
+        $this->storage->update('daily', static function (array $stats) use ($visit): array {
+            $date = date('Y-m-d', $visit['timestamp']);
+
+            if (!isset($stats[$date])) {
+                $stats[$date] = [
+                    'date' => $date,
+                    'total_visits' => 0,
+                    'unique_visitors' => [],
+                    'pages' => [],
+                    'browsers' => [],
+                    'devices' => [],
+                    'authenticated_visits' => 0,
+                    'anonymous_visits' => 0,
+                ];
+            }
+
+            $stats[$date]['total_visits']++;
+            if (!in_array($visit['ip'], $stats[$date]['unique_visitors'])) {
+                $stats[$date]['unique_visitors'][] = $visit['ip'];
+            }
+            foreach (['page' => 'pages', 'browser' => 'browsers', 'device_type' => 'devices'] as $key => $group) {
+                $value = $visit[$key];
+                $stats[$date][$group][$value] = ($stats[$date][$group][$value] ?? 0) + 1;
+            }
+            if ($visit['is_authenticated']) {
+                $stats[$date]['authenticated_visits']++;
+            } else {
+                $stats[$date]['anonymous_visits']++;
+            }
+            if (count($stats) > 90) {
+                ksort($stats);
+                $stats = array_slice($stats, -90, null, true);
+            }
+            return $stats;
+        });
     }
     
     private function loadVisits() {
-        if (!file_exists($this->dataFile)) {
-            return [];
-        }
-        $content = file_get_contents($this->dataFile);
-        return json_decode($content, true) ?? [];
+        return $this->storage->read('visits');
     }
     
     private function loadDailyStats() {
-        if (!file_exists($this->dailyStatsFile)) {
-            return [];
-        }
-        $content = file_get_contents($this->dailyStatsFile);
-        return json_decode($content, true) ?? [];
+        return $this->storage->read('daily');
     }
     
     public function getOverviewStats($days = 30) {
@@ -344,35 +295,17 @@ class AnalyticsService {
                 'session_id' => session_id(),
             ];
             
-            $searchFile = __DIR__ . '/../../json/analytics_searches.json';
-            
-            // Initialize file if it doesn't exist
-            if (!file_exists($searchFile)) {
-                file_put_contents($searchFile, json_encode([]));
-            }
-            
-            $searches = json_decode(file_get_contents($searchFile), true) ?? [];
-            $searches[] = $searchData;
-            
-            // Keep only last 5,000 searches
-            if (count($searches) > 5000) {
-                $searches = array_slice($searches, -5000);
-            }
-            
-            file_put_contents($searchFile, json_encode($searches, JSON_PRETTY_PRINT));
+            $this->storage->update('searches', static function (array $searches) use ($searchData): array {
+                $searches[] = $searchData;
+                return array_slice($searches, -5000);
+            });
         } catch (\Exception $e) {
             error_log("Search tracking error: " . $e->getMessage());
         }
     }
     
     public function getTopSearches($limit = 20, $days = 30) {
-        $searchFile = __DIR__ . '/../../json/analytics_searches.json';
-        
-        if (!file_exists($searchFile)) {
-            return [];
-        }
-        
-        $searches = json_decode(file_get_contents($searchFile), true) ?? [];
+        $searches = $this->storage->read('searches');
         $cutoffTime = time() - ($days * 24 * 60 * 60);
         
         $queryCounts = [];
@@ -412,22 +345,10 @@ class AnalyticsService {
                 'url' => $_SERVER['REQUEST_URI'] ?? '',
             ];
             
-            $errorFile = __DIR__ . '/../../json/analytics_errors.json';
-            
-            // Initialize file if it doesn't exist
-            if (!file_exists($errorFile)) {
-                file_put_contents($errorFile, json_encode([]));
-            }
-            
-            $errors = json_decode(file_get_contents($errorFile), true) ?? [];
-            $errors[] = $errorRecord;
-            
-            // Keep only last 1,000 errors
-            if (count($errors) > 1000) {
-                $errors = array_slice($errors, -1000);
-            }
-            
-            file_put_contents($errorFile, json_encode($errors, JSON_PRETTY_PRINT));
+            $this->storage->update('errors', static function (array $errors) use ($errorRecord): array {
+                $errors[] = $errorRecord;
+                return array_slice($errors, -1000);
+            });
             
             // Also update daily stats
             $this->updateDailyErrorStats($errorRecord);
@@ -437,34 +358,17 @@ class AnalyticsService {
     }
     
     private function updateDailyErrorStats($errorRecord) {
-        $stats = $this->loadDailyStats();
-        $date = date('Y-m-d', $errorRecord['timestamp']);
-        
-        if (!isset($stats[$date])) {
-            return;
-        }
-        
-        if (!isset($stats[$date]['errors'])) {
-            $stats[$date]['errors'] = 0;
-        }
-        
-        $stats[$date]['errors']++;
-        
-        file_put_contents($this->dailyStatsFile, json_encode($stats, JSON_PRETTY_PRINT));
+        $this->storage->update('daily', static function (array $stats) use ($errorRecord): array {
+            $date = date('Y-m-d', $errorRecord['timestamp']);
+            if (isset($stats[$date])) {
+                $stats[$date]['errors'] = ($stats[$date]['errors'] ?? 0) + 1;
+            }
+            return $stats;
+        });
     }
     
     public function getErrorStats($days = 30) {
-        $errorFile = __DIR__ . '/../../json/analytics_errors.json';
-        
-        if (!file_exists($errorFile)) {
-            return [
-                'total_errors' => 0,
-                'recent_errors' => [],
-                'error_rate' => 0
-            ];
-        }
-        
-        $errors = json_decode(file_get_contents($errorFile), true) ?? [];
+        $errors = $this->storage->read('errors');
         $cutoffTime = time() - ($days * 24 * 60 * 60);
         
         $recentErrors = array_filter($errors, function($error) use ($cutoffTime) {

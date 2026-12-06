@@ -66,3 +66,9 @@ Once the containers are running, access the application at the primary developme
 -   **Make Changes**: Edit files in the `html/` directory. These are volume-mounted into the container, so changes are reflected instantly.
 -   **Test Changes**: Simply refresh your browser. No container restart is needed for PHP file changes.
 -   **Stop Environment**: `docker-compose down`
+
+
+
+## Connect to Development MySQL
+
+docker exec -it db_mediabrain mysql -u root -pmediabrain_root

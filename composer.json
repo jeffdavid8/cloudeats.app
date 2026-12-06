@@ -36,5 +36,8 @@
         "google/apiclient-services": [
             "Customsearch"
         ]
+    },
+    "scripts": {
+        "test": "phpunit"
     }
 }

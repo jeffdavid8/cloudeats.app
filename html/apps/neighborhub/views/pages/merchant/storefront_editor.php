@@ -217,9 +217,11 @@ $previewUrl = '/?app=neighborhub&view=customer&p=merchant_products&merchant_id='
       <label for="storefront-editor-theme">Theme</label>
       <select id="storefront-editor-theme">
         <option value="default">Default</option>
-        <option value="pizza-king">Pizza King</option>
+        <option value="pizza-king">Nova One</option>
         <option value="bakery">Bakery</option>
         <option value="diner">Diner</option>
+        <option value="star-trek">Nebula UI</option>
+        <option value="titan-ds">Titan DS</option>
       </select>
       <label for="storefront-editor-layout">Hero layout</label>
       <select id="storefront-editor-layout">

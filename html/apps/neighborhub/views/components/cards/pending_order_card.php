@@ -8,6 +8,7 @@ if (!defined('MB_RUNNING')) exit;
 
 <div class="nh-card nh-order-card"
   data-order-id="<?php echo intval($order['id']); ?>"
+  data-manual-payment="<?= in_array($order['payment_method'] ?? '', ['CASH', 'EXTERNAL_CARD'], true) && empty($order['sandbox_mode']) ? 'true' : 'false' ?>"
   data-created-at="<?php echo $order['created_at']; ?>">
 
   <div class="nh-card-header">
@@ -15,6 +16,9 @@ if (!defined('MB_RUNNING')) exit;
       <p class="nh-order-number flow-text"><?php echo htmlspecialchars($order['order_number']); ?></p>
       <?php if (!empty($order['sandbox_mode'])): ?>
         <span class="nh-badge" style="background: #ef6c00; color: #fff;">SANDBOX — NO PAYMENT COLLECTED</span>
+      <?php endif; ?>
+      <?php if (in_array($order['payment_method'] ?? '', ['CASH', 'EXTERNAL_CARD'], true)): ?>
+        <span class="nh-badge">WALK-IN — <?= htmlspecialchars(str_replace('_', ' ', $order['payment_method'])) ?></span>
       <?php endif; ?>
       <span class="nh-badge badge-<?php echo strtolower($order['state']); ?> right">
         <?php echo htmlspecialchars(str_replace('_', ' ', $order['state'])); ?>

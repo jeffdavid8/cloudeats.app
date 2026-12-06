@@ -5,6 +5,8 @@ services:
       target: production_build  # Use the production stage
     ports:
       - "8080:80"
+    volumes:
+      - ./html:/var/www/html
     environment:
       - PORT=80
       - DB_HOST=db_mediabrain

@@ -4,6 +4,8 @@
 
 # Exclude locally vendored dependencies.
 vendor/
+html/json/analytics_*.json
+storage/analytics/
 
 # Exclude "build-time" ignore files.
 .dockerignore

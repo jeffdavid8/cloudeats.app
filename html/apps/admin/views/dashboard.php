@@ -335,6 +335,10 @@ $currentTheme = $themeManager->getCurrentTheme();
                         <i class="material-icons left teal-text">verified_user</i>
                         <span class="title">PHPUnit Suite</span>
                     </a>
+                    <a href="?app=admin&p=holodeck" class="collection-item quick-action-item">
+                        <i class="material-icons left teal-text">science</i>
+                        <span class="title">Holodeck Preview</span>
+                    </a>
                     <a href="?app=admin&p=profile" class="collection-item quick-action-item">
                         <i class="material-icons left cyan-text">account_circle</i>
                         <span class="title">My Profile</span>

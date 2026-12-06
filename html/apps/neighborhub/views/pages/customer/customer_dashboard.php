@@ -71,11 +71,16 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
     <div class="nh-container">
 
       <section class="nh-tracking-ledger">
-        <div class="valign-wrapper" style="justify-content: space-between; margin-bottom: 1.5rem;">
+        <div class="valign-wrapper" style="justify-content: space-between; margin-bottom: 1.5rem; flex-wrap: wrap; gap: 1rem;">
           <h2 style="margin: 0;">Your Order History</h2>
-          <a href="/?app=neighborhub&p=reports&view=customer" class="btn waves-effect waves-light teal">
-            <i class="material-icons left">file_download</i> Reports & Exports
-          </a>
+          <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+            <a href="/?app=neighborhub&view=customer&p=scheduled_orders" class="btn waves-effect waves-light orange" title="View your scheduled orders">
+              <i class="fas fa-clock left"></i> Scheduled Orders
+            </a>
+            <a href="/?app=neighborhub&p=reports&view=customer" class="btn waves-effect waves-light teal">
+              <i class="material-icons left">file_download</i> Reports & Exports
+            </a>
+          </div>
         </div>
 
         <!-- Filter & Search Bar -->
@@ -103,11 +108,11 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
 
           <!-- Pagination Controls -->
           <div class="pagination-container" id="pagination-controls" style="display: none;">
-            <button type="button" class="btn btn-small grey darken-3" id="prev-page-btn" onclick="changePage(-1)">
+            <button type="button" class="btn btn-small" id="prev-page-btn" onclick="changePage(-1)">
               <i class="fas fa-chevron-left left"></i> Prev
             </button>
             <span id="page-indicator" class="grey-text text-lighten-1" style="font-size: 0.9rem;">Page 1 of 1</span>
-            <button type="button" class="btn btn-small grey darken-3" id="next-page-btn" onclick="changePage(1)">
+            <button type="button" class="btn btn-small" id="next-page-btn" onclick="changePage(1)">
               Next <i class="fas fa-chevron-right right"></i>
             </button>
           </div>
@@ -228,10 +233,10 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
           </div>
 
           <!-- Meta Details -->
-          <p class="grey-text text-lighten-1" style="font-size: 0.82rem; margin: 6px 0;">
+          <p class="" style="font-size: 0.82rem; margin: 6px 0;">
             Order #${escapeHtml(order.order_number)}
           </p>
-          <p class="grey-text text-lighten-1" style="font-size: 0.82rem; margin: 0;">
+          <p class="" style="font-size: 0.82rem; margin: 0;">
             <i class="far fa-clock"></i> ${dateStr} at ${timeStr}
           </p>
 

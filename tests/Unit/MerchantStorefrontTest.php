@@ -36,6 +36,30 @@ final class MerchantStorefrontTest extends TestCase
         MerchantStorefront::validateConfiguration(12, ['theme' => 'not-a-theme']);
     }
 
+    public function testNovaOneRetainsExistingThemeIdentifier(): void
+    {
+        $configuration = MerchantStorefront::validateConfiguration(12, ['theme' => 'pizza-king']);
+
+        self::assertSame('pizza-king', $configuration['theme']);
+        self::assertSame('Nova One', MerchantStorefront::getThemeDefinition($configuration['theme'])['label']);
+    }
+
+    public function testNebulaUiRetainsExistingThemeIdentifier(): void
+    {
+        $configuration = MerchantStorefront::validateConfiguration(12, ['theme' => 'star-trek']);
+
+        self::assertSame('star-trek', $configuration['theme']);
+        self::assertSame('Nebula UI', MerchantStorefront::getThemeDefinition($configuration['theme'])['label']);
+    }
+
+    public function testTitanDsThemeCanBeSavedWithDefaultAssets(): void
+    {
+        $configuration = MerchantStorefront::validateConfiguration(12, ['theme' => 'titan-ds']);
+
+        self::assertSame('titan-ds', $configuration['theme']);
+        self::assertSame('Titan DS', MerchantStorefront::getThemeDefinition($configuration['theme'])['label']);
+    }
+
     public function testFullHeroLayoutIsAccepted(): void
     {
         $configuration = MerchantStorefront::validateConfiguration(12, ['layout' => 'hero-full']);

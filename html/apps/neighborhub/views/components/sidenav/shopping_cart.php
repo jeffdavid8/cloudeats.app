@@ -94,6 +94,9 @@ if (!isset($merchant->stripe_flat_fee)) {
 
     </div>
 
+    <!-- 🌟 NEW: Order Scheduler Component -->
+    <?php render('components/scheduler/order_scheduler.php'); ?>
+
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
       <span style="font-size: 16px; font-weight: 600; color: #555;">Subtotal:</span>
       <span class="nh-cart-subtotal-display" style="font-size: 22px; font-weight: 800; color: #26a69a;">$0.00</span>
@@ -714,6 +717,14 @@ if (!isset($merchant->stripe_flat_fee)) {
 
       if (!currentCartState || Object.keys(currentCartState.items).length === 0) return;
 
+      // 🌟 NEW: Validate scheduling before proceeding
+      if (NHCart.OrderScheduler.enabled && !NHCart.OrderScheduler.validateBeforeCheckout()) {
+        M.toast({
+          html: '❌ Please check your scheduled order time.'
+        });
+        return;
+      }
+
       const isDeliveryRequested = $('#nh-cart-delivery-toggle').is(':checked');
 
       // Pull down the dynamic textual address and structural coordinate pairs we bound earlier
@@ -777,7 +788,9 @@ if (!isset($merchant->stripe_flat_fee)) {
         delivery_lon: lngVal,
         distanceIneligibleMerchants: NHCart.distanceIneligibleMerchants,
         cancel_url: window.location.href,
-        return_url: nh.cart.checkoutReturnUrl
+        return_url: nh.cart.checkoutReturnUrl,
+        // 🌟 NEW: Add scheduling preference
+        scheduling_preference: NHCart.OrderScheduler.enabled ? NHCart.OrderScheduler.getSchedulingPreference() : 'asap'
       };
 
       mb.ajax({
@@ -804,6 +817,22 @@ if (!isset($merchant->stripe_flat_fee)) {
             classes: 'red'
           });
           $('#nh-checkout-stripe-btn').removeClass('disabled').html(<?= json_encode($checkoutButtonHtml) ?>);
+          if (xhr && xhr.status === 409 && NHCart.activeMerchantId) {
+            // The merchant may have closed since the page loaded; refresh the scheduler state
+            mb.ajax({
+              url: '?api=neighborhub&action=get_merchant_operational_status',
+              method: 'POST',
+              data: JSON.stringify({merchant_id: NHCart.activeMerchantId}),
+            }, function(statusResponse) {
+              if (statusResponse && statusResponse.success) {
+                NHCart.OrderScheduler.init(
+                  statusResponse.data.status !== 'open',
+                  statusResponse.data.can_schedule || false,
+                  statusResponse.data.reopen_time || ''
+                );
+              }
+            });
+          }
         }
       });
     });
@@ -813,6 +842,27 @@ if (!isset($merchant->stripe_flat_fee)) {
       renderSidenavCartList(e.detail);
     });
     NHCart.updateUI(); // Run immediate baseline evaluation
+
+    // 🌟 NEW: Initialize order scheduler when merchant data loads
+    if (typeof NHCart !== 'undefined' && NHCart.activeMerchantId) {
+      // Check merchant status via API
+      mb.ajax({ 
+        url: '?api=neighborhub&action=get_merchant_operational_status', 
+        method: 'POST',
+        data: JSON.stringify({merchant_id: NHCart.activeMerchantId}),
+      }, 
+        function(response) {
+          if (response && response.success) {
+            const merchantIsOffline = response.data.status !== 'open';
+            const canSchedule = response.data.can_schedule || false;
+            const message = response.data.reopen_time || '';
+            
+            // Initialize scheduler UI
+            NHCart.OrderScheduler.init(merchantIsOffline, canSchedule, message);
+          }
+        }
+      );
+    }
 
     // Handle Quantity adjustments inside drawer layout using event delegation
     $('#nh-shopping-cart-sidenav').on('click', '.nh-qty-minus-btn', function() {

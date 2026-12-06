@@ -1382,4 +1382,66 @@ class Merchant
             return [];
         }
     }
+
+    /**
+     * Determine if merchant can accept scheduled orders
+     * Checks both manual status override and store hours
+     * Returns info about when merchant will be available for ordering
+     * 
+     * @param Merchant|array $merchant - Merchant object or array
+     * @param DateTimeImmutable|null $now - Current time (default: now)
+     * @return array ['allowed' => bool, 'reason' => string, 'next_open_time' => DateTime|null, 'message' => string]
+     */
+    public static function canScheduleOrders($merchant, ?DateTimeImmutable $now = null): array
+    {
+        $now = $now ?? new DateTimeImmutable('now');
+        $operationalStatus = self::getOperationalStatus($merchant, $now);
+
+        // If merchant is currently open, they can accept orders (even scheduled ones for future)
+        if ($operationalStatus['status'] === 'open') {
+            return [
+                'allowed' => true,
+                'reason' => 'merchant_open',
+                'message' => 'Merchant is currently open'
+            ];
+        }
+
+        // If offline due to store hours (not manual override), check if they'll open in future
+        if ($operationalStatus['reason'] === 'outside_hours') {
+            if (!class_exists('VendorHoursChecker')) {
+                App::getInstance('neighborhub')->includeClass('VendorHoursChecker');
+            }
+
+            $hours = is_array($merchant) ? ($merchant['store_hours'] ?? []) : ($merchant->store_hours ?? []);
+            // 🌟 FIX: Use getNextOpenDateTime() which returns DateTimeImmutable, not getNextOpenTime() which returns string
+            $nextOpenDateTime = VendorHoursChecker::getNextOpenDateTime($hours, $now);
+
+            if ($nextOpenDateTime) {
+                // Can schedule if they open within reasonable window (e.g., next 7 days)
+                $maxScheduleWindow = $now->modify('+7 days');
+                if ($nextOpenDateTime <= $maxScheduleWindow) {
+                    return [
+                        'allowed' => true,
+                        'reason' => 'outside_hours_will_open',
+                        'next_open_time' => $nextOpenDateTime->format('Y-m-d H:i:s'),
+                        'message' => sprintf('Merchant opens at %s', $nextOpenDateTime->format('M d, g:i A'))
+                    ];
+                }
+            }
+
+            return [
+                'allowed' => false,
+                'reason' => 'closed_no_schedule_window',
+                'message' => 'Merchant is closed and no opening time available within scheduling window'
+            ];
+        }
+
+        // If offline due to manual pause/suspension/disabled
+        return [
+            'allowed' => false,
+            'reason' => $operationalStatus['reason'] ?? 'unknown',
+            'message' => $operationalStatus['message'] ?? 'Merchant is not accepting orders'
+        ];
+    }
 }
+

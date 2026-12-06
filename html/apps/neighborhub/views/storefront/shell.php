@@ -20,6 +20,8 @@ $themeTemplates = [
   'pizza-king' => __DIR__ . '/themes/pizza-king.php',
   'bakery' => __DIR__ . '/themes/bakery.php',
   'diner' => __DIR__ . '/themes/diner.php',
+  'star-trek' => __DIR__ . '/themes/star-trek.php',
+  'titan-ds' => __DIR__ . '/themes/titan-ds.php',
 ];
 $themeTemplate = $themeTemplates[$theme] ?? $themeTemplates['default'];
 

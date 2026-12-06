@@ -383,6 +383,10 @@ function admin_render_body(&$app)
                 admin_require_admin();
                 include __DIR__ . '/views/phpunit-tests.php';
                 break;
+            case 'holodeck':
+                admin_require_admin();
+                include __DIR__ . '/views/holodeck.php';
+                break;
             case 'settings':
                 admin_require_admin();
                 include __DIR__ . '/views/settings.php';

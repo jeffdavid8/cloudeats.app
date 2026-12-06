@@ -116,7 +116,7 @@ class VendorHoursChecker
         return null;
     }
 
-    private static function getNextOpenDateTime($hours, DateTimeImmutable $now): ?DateTimeImmutable
+    public static function getNextOpenDateTime($hours, DateTimeImmutable $now): ?DateTimeImmutable
     {
         $schedule = self::decode($hours);
         if (!$schedule) {

@@ -125,6 +125,10 @@ if ($spotlightProductId) {
     padding-top: 6rem;
   }
 
+  body.nh-has-operational-status {
+    padding-top: 8rem;
+  }
+
   .merchant-storefront-hero {
     display: flex;
     align-items: center;
@@ -155,8 +159,8 @@ if ($spotlightProductId) {
   }
 
   .merchant-storefront-hero-logo {
-    width: 72px;
-    height: 72px;
+    width: 200px;
+    height: 200px;
     flex: 0 0 72px;
     object-fit: cover;
     border: 3px solid var(--brand-gold);

@@ -114,6 +114,7 @@ RUN mkdir -p /var/www/storage/data
 RUN mkdir -p /var/www/storage/backups
 COPY ./storage /var/www/storage
 RUN chown -R www-data:www-data /var/www/storage/data
+RUN mkdir -p /var/www/storage/analytics && chown www-data:www-data /var/www/storage/analytics && chmod 700 /var/www/storage/analytics
 
 
 # Copy in custom code from the host machine.
@@ -123,6 +124,8 @@ WORKDIR /var/www/html
 
 
 COPY ./html ./
+
+COPY ./holodeck/ScenarioCatalog.php ./holodeck/WalkInFixture.php ./holodeck/ImitationDatabase.php ./holodeck/WorkerContracts.php /var/www/holodeck/
 
 
 

@@ -28,6 +28,12 @@ class App {
     public function log($type, $message, $context = []) {
         // Do nothing for tests
     }
+
+    // Mock method for including classes
+    public function includeClass($className) {
+        // Mock implementation - classes are already included in setUp
+        return true;
+    }
 }
 
 /**

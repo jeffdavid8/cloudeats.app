@@ -424,7 +424,7 @@ function handleKitchenHotkeys(e) {
         activeFocusedElement.style.transform = "scale(0.95)";
 
         // Prompt or directly trigger standard out-of-stock denial
-        if (confirm("Are you sure you want to deny and refund this order?")) {
+        if (confirm("Are you sure you want to deny this order?")) {
           denyOrder(orderId, "Hotkey Rejection");
         } else {
           resetCardVisuals(orderId);
@@ -600,6 +600,30 @@ function toggleKdsFullscreen(container) {
 }
 
 // Track already auto-timed-out orders to prevent looping requests
+function completeWalkIn(orderId, merchantId) {
+  if (!confirm("Confirm this walk-in order was handed to the customer?")) return;
+  mb.ajax({
+    type: "POST",
+    url: "/?api=neighborhub&action=complete_walk_in",
+    data: JSON.stringify({ order_id: orderId, merchant_id: merchantId }),
+    success: function (response) {
+      if (response.success) {
+        const card = document.querySelector(`[data-order-id="${orderId}"]`);
+        const section = card?.closest('[data-orders-section="ready"]');
+        card?.remove();
+        const count = section?.querySelector("[data-ready-count]");
+        if (count) count.textContent = section.querySelectorAll("[data-order-id]").length;
+        M.toast({ html: "Walk-in order handed to customer." });
+      } else {
+        M.toast({ html: "Unable to record handoff.", classes: "red" });
+      }
+    },
+    error: function () {
+      M.toast({ html: "Unable to record handoff.", classes: "red" });
+    },
+  });
+}
+
 const autoTimedOutOrders = new Set();
 
 function parseKdsCreatedAt(createdStr) {
@@ -659,7 +683,7 @@ function startKdsTimers() {
       const isPending = card.closest('[data-orders-section="pending"]');
 
       // 🚨 AUTOMATIC TIMEOUT FAIL-SAFE (e.g., 5-minute unconfirmed threshold)
-      if (isPending && mins >= 5 && !autoTimedOutOrders.has(orderId)) {
+      if (isPending && card.dataset.manualPayment !== 'true' && mins >= 5 && !autoTimedOutOrders.has(orderId)) {
         autoTimedOutOrders.add(orderId);
         console.warn(`[KDS Timeout] Order #${orderId} unconfirmed for 5+ minutes. Auto-cancelling.`);
         denyOrder(orderId, 'Auto-cancelled: Unconfirmed timeout threshold exceeded');

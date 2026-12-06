@@ -6,7 +6,7 @@ if (!defined('MB_RUNNING')) {
 
 class MerchantStorefront
 {
-    private const THEMES = ['default', 'pizza-king', 'bakery', 'diner'];
+    private const THEMES = ['default', 'pizza-king', 'bakery', 'diner', 'star-trek', 'titan-ds'];
     private const LAYOUTS = ['hero-centered', 'hero-split', 'hero-minimal', 'hero-full'];
     private const LOGO_STYLES = ['default', 'original', 'circle', 'rectangle'];
     private const BLOCKS = [
@@ -28,7 +28,7 @@ class MerchantStorefront
                 ],
             ],
             'pizza-king' => [
-                'label' => 'Pizza King',
+                'label' => 'Nova One',
                 'image_slots' => [
                     'logo' => ['label' => 'Storefront logo', 'required' => false],
                     'hero' => ['label' => 'Hero image', 'required' => false],
@@ -43,6 +43,20 @@ class MerchantStorefront
             ],
             'diner' => [
                 'label' => 'Diner',
+                'image_slots' => [
+                    'logo' => ['label' => 'Storefront logo', 'required' => false],
+                    'hero' => ['label' => 'Hero image', 'required' => false],
+                ],
+            ],
+            'star-trek' => [
+                'label' => 'Nebula UI',
+                'image_slots' => [
+                    'logo' => ['label' => 'Storefront logo', 'required' => false],
+                    'hero' => ['label' => 'Hero image', 'required' => false],
+                ],
+            ],
+            'titan-ds' => [
+                'label' => 'Titan DS',
                 'image_slots' => [
                     'logo' => ['label' => 'Storefront logo', 'required' => false],
                     'hero' => ['label' => 'Hero image', 'required' => false],

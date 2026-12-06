@@ -234,17 +234,21 @@ $screenName = get_var('screen', 'expo');
   }
 
   function denyOrder(orderId, reason = 'Kitchen busy / Out of stock') {
+    const orderCard = document.querySelector(`.nh-order-card[data-order-id="${orderId}"]`);
+    const manualPayment = orderCard && orderCard.dataset.manualPayment === 'true';
+    if (manualPayment && !confirm('This walk-in payment must be refunded manually if a refund is due. Confirm you understand before cancelling.')) return;
     mb.ajax({
       type: 'POST',
       url: '/?api=neighborhub&action=deny_order',
       data: JSON.stringify({
         order_id: orderId,
         merchant_id: <?php echo intval($merchantId); ?>,
-        cancellation_reason: reason
+        cancellation_reason: reason,
+        ...(manualPayment ? { manual_refund_acknowledged: true } : {})
       }),
       success: function(response) {
         if (response.success) {
-          M.toast({ html: 'Order denied & refunded.', displayLength: 3000 });
+          M.toast({ html: $('<span>').text(response.message || 'Order denied.').html(), displayLength: 3000 });
           const card = document.querySelector(`.nh-order-card[data-order-id="${orderId}"]`);
           if (card) {
             card.style.transition = 'all 300ms ease';

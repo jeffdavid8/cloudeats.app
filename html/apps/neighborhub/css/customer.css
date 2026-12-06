@@ -26,7 +26,7 @@ body.header-announcement .nh-terms-banner-content {
   /* background-color: var(--primary-color);
   color: var(--background-color); */
   text-align: center;
-  font-size: .875rem;
+  font-size: 0.875rem;
   font-weight: bold;
   line-height: 1.3;
 }
@@ -125,10 +125,15 @@ header.header img.scroll-to-top-link {
   background-color: initial;
   color: #333;
 }
+.dayMode .btn.teal {
+  color: #efefef;
+}
 .dayMode .btn:hover {
   background-color: #dcdcdc;
 }
-
+.dayMode .top-right-dropdown-wrapper a {
+  background-color: #dcdcdc;
+}
 .dayMode button.btn.nh-customize-trigger,
 .nightMode button.btn.nh-customize-trigger {
   background: linear-gradient(45deg, #0a4575 0%, #0a4575 100%);
@@ -149,4 +154,114 @@ header.header img.scroll-to-top-link {
 .dayMode button.btn.nh-customize-trigger:hover,
 .nightMode button.btn.nh-customize-trigger:hover {
   background-color: #0a4575;
+}
+
+/* ============================================================================
+   ORDER LIST ROW FIXES - Materialize Grid Alignment
+   ============================================================================ */
+
+#orders-list.row {
+  /* Reset negative margins from Materialize for proper alignment */
+  margin-left: -0.75rem;
+  margin-right: -0.75rem;
+  /* Ensure overflow is handled properly */
+  overflow-x: hidden;
+  overflow-y: visible;
+  /* Use modern CSS Grid for better height handling */
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(calc(33.3333% - 1.5rem), 1fr));
+  gap: 1.5rem;
+  padding: 0 0.75rem;
+}
+
+#orders-list.row::after {
+  content: "";
+  display: none;
+}
+
+#orders-list.row .col {
+  /* Column now inherits grid cell sizing */
+  display: flex;
+  flex-direction: column;
+  /* Ensure columns take up proper space */
+  min-height: 1px;
+  /* Reset Materialize padding */
+  padding: 0;
+  /* Ensure content stretches */
+  margin: 0;
+}
+
+#orders-list.row .col.s12 {
+  width: auto;
+}
+
+#orders-list.row .col.m6 {
+  width: auto;
+}
+
+#orders-list.row .col.l4 {
+  width: auto;
+}
+
+/* Responsive breakpoint fixes using CSS Grid */
+@media only screen and (max-width: 599px) {
+  #orders-list.row {
+    grid-template-columns: 1fr;
+    gap: 1rem;
+    padding: 0;
+    margin-left: 0;
+    margin-right: 0;
+  }
+}
+
+@media only screen and (min-width: 600px) and (max-width: 991px) {
+  #orders-list.row {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 1.5rem;
+    padding: 0 0.75rem;
+  }
+}
+
+@media only screen and (min-width: 992px) {
+  #orders-list.row {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1.5rem;
+    padding: 0 0.75rem;
+  }
+}
+
+/* ============================================================================
+   PULSE BADGE ANIMATION FIX
+   ============================================================================ */
+
+/* Fix pulse animation visibility on order card badges */
+.nh-order-card span.new.badge.pulse {
+  /* Ensure badge parent has proper positioning context */
+  position: relative;
+  z-index: 2;
+  /* Ensure animation is visible */
+  overflow: visible;
+}
+
+/* Override Materialize's negative z-index that hides the pulse animation */
+.nh-order-card span.new.badge.pulse::before {
+  /* Change from z-index: -1 to z-index: 1 so pulse shows in front */
+  z-index: 1 !important;
+  /* Ensure the pseudo-element is not clipped */
+  overflow: visible !important;
+  /* Allow the pulse to extend beyond badge bounds */
+  box-shadow: 0 0 0 1px rgba(245, 124, 0, 0.2);
+}
+
+/* Ensure card-content allows overflow for badge animation */
+.nh-order-card .card-content {
+  overflow: visible !important;
+  position: relative;
+  z-index: 1;
+}
+
+/* Ensure order-header doesn't clip the badge animation */
+.nh-order-card .order-header {
+  overflow: visible !important;
+  position: relative;
 }

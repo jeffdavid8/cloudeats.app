@@ -1,6 +1,8 @@
 # Exclude vendor symlinks that cause Windows file system issues
 html/vendor/
 vendor/
+html/json/analytics_*.json
+storage/analytics/
 
 # Exclude development files
 .git/

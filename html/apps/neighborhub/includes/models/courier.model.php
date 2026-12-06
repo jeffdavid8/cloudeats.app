@@ -273,7 +273,8 @@ class Courier
                     m.longitude as merchant_lng
                 FROM neighborhub_orders o
                 JOIN neighborhub_merchants m ON o.merchant_id = m.id
-                WHERE o.state = 'READY_FOR_PICKUP' 
+                WHERE o.state = 'READY_FOR_PICKUP'
+                    AND o.delivery_requested = 1
                     AND o.locked_by_courier_id IS NULL
                 ORDER BY o.created_at ASC
                 LIMIT ? OFFSET ?"
@@ -335,7 +336,8 @@ class Courier
                     ) AS distance_km
                 FROM neighborhub_orders o
                 JOIN neighborhub_merchants m ON o.merchant_id = m.id
-                WHERE o.state = 'READY_FOR_PICKUP' 
+                WHERE o.state = 'READY_FOR_PICKUP'
+                    AND o.delivery_requested = 1
                     AND o.locked_by_courier_id IS NULL
                     AND m.latitude IS NOT NULL
                     AND m.longitude IS NOT NULL

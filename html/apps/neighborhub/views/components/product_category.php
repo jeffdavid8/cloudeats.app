@@ -18,7 +18,7 @@
   ?>
   <a id="<?= strtolower($cleanId) ?>"></a>
   <h4 class="custom-section-title" style="margin-top: 40px; font-weight: 600;"><?= $categoryName ?></h4>
-  <div class="row">
+  <div class="row" style="display: flex; flex-wrap: wrap;">
     <?php if (empty($products)): ?>
       <div class="col s12">
         <p class="">This merchant hasn't cataloged any items yet.</p>
@@ -31,7 +31,7 @@
         // If spotlighting this item, visually dim or style slightly differently if desired
         $isSpotlit = ($prod['id'] == $spotlightProductId);
       ?>
-        <div class="col s12 m6 l4">
+        <div class="col s12 m6 l4" style="margin-left: 0;">
           <div class="card product-item-card" style="border-radius: 8px; overflow: hidden; display: flex; flex-direction: column; <?= $merchantCanAcceptOrders ? 'height: auto;' : 'padding-bottom: 2rem;' ?>border: <?php echo $isSpotlit ? '2px solid #ff9800;' : 'none;'; ?>">
             <div class="card-image" style="">
               <div style="<?= (empty($prod['image_url'])) ? ' display: none;' : '' ?>">

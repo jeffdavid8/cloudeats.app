@@ -42,6 +42,9 @@ logs/
 logs/app.log
 html/apps/researcher/tasks
 html/json/analytics_visits.json
+html/json/analytics_searches.json
+html/json/analytics_errors.json
+storage/analytics/
 
 # Playwright
 node_modules/

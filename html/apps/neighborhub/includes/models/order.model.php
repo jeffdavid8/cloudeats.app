@@ -100,7 +100,7 @@ class Order
                 $tips,
                 $processingFee,
                 $platformFee,
-                $deliveryRequested,
+                (int)$deliveryRequested,
                 $deliveryFee,
                 $pickupAddress,
                 $deliveryAddress,
@@ -111,7 +111,7 @@ class Order
                 $sanitized['meta']
             ]);
 
-            $orderId = $db->lastInsertId();
+            $orderId = (int)$db->lastInsertId();
 
             // Insert order items
             foreach ($itemsArray as $item) {
@@ -177,9 +177,14 @@ class Order
                     oi.price_at_order,
                     oi.subtotal,
                     oi.meta,
-                    p.name AS product_name -- 🌟 Pulling the pristine product name from the catalog table
+                    p.name AS product_name,
+                    mc.id AS category_id,
+                    mc.name AS category_name,
+                    mc.status AS category_status
                 FROM neighborhub_order_items oi
-                INNER JOIN neighborhub_products p ON oi.product_id = p.id -- 🌟 Joining the tables together
+                INNER JOIN neighborhub_products p ON oi.product_id = p.id
+                LEFT JOIN neighborhub_menu_items mi ON oi.product_id = mi.product_id
+                LEFT JOIN neighborhub_menu_categories mc ON mi.category_id = mc.id
                 WHERE oi.order_id = ?"
             );
             $itemsStmt->execute([intval($orderId)]);
@@ -246,7 +251,7 @@ class Order
 
             // Read current order state with locked cursor (FOR UPDATE)
             $readStmt = $db->prepare(
-                "SELECT state, locked_by_courier_id FROM neighborhub_orders WHERE id = ? FOR UPDATE"
+                "SELECT state, delivery_requested, locked_by_courier_id FROM neighborhub_orders WHERE id = ? FOR UPDATE"
             );
             $readStmt->execute([$orderId]);
             $orderState = $readStmt->fetch(PDO::FETCH_ASSOC);
@@ -261,6 +266,12 @@ class Order
             if ($orderState['state'] !== 'READY_FOR_PICKUP') {
                 $db->rollBack();
                 error_log("Order not in READY_FOR_PICKUP state. Current state: " . $orderState['state']);
+                return false;
+            }
+
+            if ((int) $orderState['delivery_requested'] !== 1) {
+                $db->rollBack();
+                error_log("Order is not a delivery: " . $orderId);
                 return false;
             }
 
@@ -297,12 +308,31 @@ class Order
         }
     }
 
-    /**
-     * Confirm order (transition from PENDING_CONFIRMATION to CONFIRMED)
-     * 
-     * @param int $orderId
-     * @return bool True on success, false on failure
-     */
+    public static function confirmHolodeckDelivery($orderId, $merchantId)
+    {
+        if (getenv('HOLODECK_INSTANCE') !== '1') {
+            throw new RuntimeException('Holodeck delivery confirmation requires Holodeck mode.');
+        }
+        try {
+            $db = App::getInstance()->db;
+            $stmt = $db->prepare(
+                "UPDATE neighborhub_orders o
+                 INNER JOIN neighborhub_merchants m ON m.id = o.merchant_id
+                 SET o.state = 'CONFIRMED', o.confirmed_at = NOW(), o.updated_at = NOW()
+                 WHERE o.id = ? AND o.merchant_id = ? AND o.state = 'PENDING_CONFIRMATION'
+                   AND o.order_type = 'ONLINE' AND o.sandbox_mode = 1
+                   AND o.delivery_requested = 1 AND o.customer_id IS NOT NULL
+                   AND o.stripe_payment_intent_id IS NULL
+                   AND m.sandbox_mode = 1 AND m.delivery_assignment_mode = 'manual'"
+            );
+            $stmt->execute([$orderId, $merchantId]);
+            return $stmt->rowCount() === 1;
+        } catch (Exception $e) {
+            error_log("Failed to confirm Holodeck delivery order: " . $e->getMessage());
+            throw $e;
+        }
+    }
+
     public static function confirmOrder($orderId)
     {
         try {
@@ -607,8 +637,10 @@ class Order
                         delivery_fee,
                         tips,
                         total_amount,
+                        payment_method,
                         sandbox_mode,
                         state,
+                        delivery_requested,
                         delivery_assignment_mode,
                         order_notes,
                         order_phone,
@@ -633,8 +665,10 @@ class Order
                         merchant_id,
                         courier_id,
                         total_amount,
+                        payment_method,
                         sandbox_mode,
                         state,
+                        delivery_requested,
                         delivery_assignment_mode,
                         order_notes,
                         order_phone,
@@ -704,7 +738,7 @@ class Order
                     o.created_at
                 FROM neighborhub_orders o
                 INNER JOIN neighborhub_merchants m ON o.merchant_id = m.id
-                WHERE o.state = 'READY_FOR_PICKUP' AND locked_by_courier_id IS NULL
+                WHERE o.state = 'READY_FOR_PICKUP' AND o.delivery_requested = 1 AND o.locked_by_courier_id IS NULL
                 ORDER BY o.created_at ASC
                 LIMIT ? OFFSET ?"
             );
@@ -911,4 +945,444 @@ class Order
             'distance_mi' => $distanceMiles,
         ];
     }
+
+    /**
+     * Create a scheduled order (when merchant is offline or no active menus)
+     * Payment is authorized but not captured until merchant accepts
+     * 
+     * @param int $customerId
+     * @param int $merchantId
+     * @param array $itemsArray
+     * @param float $subtotal
+     * @param float $processingFee
+     * @param float $platformFee
+     * @param bool $deliveryRequested
+     * @param float $deliveryFee
+     * @param float $tips
+     * @param float $salesTax
+     * @param float $totalAmount
+     * @param string $pickupAddress
+     * @param string $deliveryAddress
+     * @param string $notes
+     * @param DateTime|string|null $scheduledFor - When customer wants fulfillment (NULL = ASAP)
+     * @param string $scheduledReason - 'merchant_offline', 'no_active_menu', or 'customer_preference'
+     * @param string $stripePaymentIntentId
+     * @param string $meta
+     * @param bool $sandboxMode
+     * @return int|false Order ID on success, false on failure
+     */
+    public static function createScheduled(
+        $customerId,
+        $merchantId,
+        $itemsArray,
+        $subtotal,
+        $processingFee,
+        $platformFee,
+        $deliveryRequested,
+        $deliveryFee,
+        $tips,
+        $salesTax,
+        $totalAmount,
+        $pickupAddress,
+        $deliveryAddress,
+        $notes,
+        $scheduledFor = null,
+        $scheduledReason = 'merchant_offline',
+        $stripePaymentIntentId = null,
+        $meta = '{}',
+        $sandboxMode = false
+    ) {
+        // Convert scheduled_for to proper format if needed
+        if ($scheduledFor instanceof DateTime) {
+            $scheduledFor = $scheduledFor->format('Y-m-d H:i:s');
+        } elseif (is_string($scheduledFor) && !empty($scheduledFor)) {
+            $scheduledFor = date('Y-m-d H:i:s', strtotime($scheduledFor));
+        } else {
+            $scheduledFor = null; // NULL means ASAP when merchant opens
+        }
+
+        // Create order using standard create() with SCHEDULED_PENDING state
+        $orderId = self::create(
+            $customerId,
+            $merchantId,
+            $itemsArray,
+            $subtotal,
+            $processingFee,
+            $platformFee,
+            $deliveryRequested,
+            $deliveryFee,
+            $tips,
+            $salesTax,
+            $totalAmount,
+            $pickupAddress,
+            $deliveryAddress,
+            $notes,
+            'SCHEDULED_PENDING',  // Special state for scheduled orders
+            $stripePaymentIntentId,
+            $meta,
+            $sandboxMode
+        );
+
+        // If creation succeeded, set scheduled fields
+        if ($orderId) {
+            try {
+                $db = App::getInstance()->db;
+                $updateStmt = $db->prepare(
+                    "UPDATE neighborhub_orders 
+                     SET scheduled_for = ?, scheduled_status = 'active', scheduled_reason = ? 
+                     WHERE id = ?"
+                );
+                $updateStmt->execute([$scheduledFor, $scheduledReason, $orderId]);
+            } catch (Exception $e) {
+                error_log('Order::createScheduled() failed to set scheduled fields: ' . $e->getMessage());
+                error_log('Order ID was: ' . $orderId);
+                return false;
+            }
+
+            // 🔔 Send notification to merchant that a scheduled order was placed
+            NotificationService::notifyMerchantScheduledOrderPlaced($merchantId, $orderId, $customerId);
+        } else {
+            error_log('Order::createScheduled() - create() returned false or falsy value: ' . var_export($orderId, true));
+        }
+
+        return $orderId;
+    }
+
+    /**
+     * Get all scheduled orders ready to be promoted to PENDING_CONFIRMATION
+     * Checks both merchant operational status and menu category availability
+     * 
+     * @param int $merchantId
+     * @param DateTimeImmutable|null $now - Current time (default: now)
+     * @return array Array of scheduled orders ready for promotion
+     */
+    public static function getReadyToConfirm($merchantId, ?DateTimeImmutable $now = null): array
+    {
+        try {
+            $db = App::getInstance()->db;
+            $now = $now ?? new DateTimeImmutable('now');
+            $nowStr = $now->format('Y-m-d H:i:s');
+
+            // Get all ACTIVE scheduled orders where:
+            // 1. scheduled_status = 'active' (not yet confirmed or cancelled)
+            // 2. scheduled_for IS NULL (ASAP) OR scheduled_for <= NOW (time has come)
+            // 3. state = 'SCHEDULED_PENDING' (not already in normal flow)
+            $stmt = $db->prepare(
+                "SELECT id, order_number, customer_id, merchant_id, scheduled_for, 
+                        scheduled_status, scheduled_reason, state, created_at, meta
+                 FROM neighborhub_orders
+                 WHERE merchant_id = ?
+                   AND scheduled_status = 'active'
+                   AND state = 'SCHEDULED_PENDING'
+                   AND (scheduled_for IS NULL OR scheduled_for <= ?)
+                 ORDER BY created_at ASC"
+            );
+            $stmt->execute([$merchantId, $nowStr]);
+            
+            $orders = [];
+            while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+                $row['meta'] = $row['meta'] ? json_decode($row['meta'], true) : [];
+                $orders[] = $row;
+            }
+
+            return $orders;
+        } catch (Exception $e) {
+            error_log('Order::getReadyToConfirm() failed: ' . $e->getMessage());
+            return [];
+        }
+    }
+
+    /**
+     * Check if a scheduled order can be promoted
+     * Validates that merchant is online AND all order items have active categories
+     * 
+     * @param int $orderId
+     * @return array ['can_promote' => bool, 'reason' => string, 'missing_items' => array]
+     */
+    public static function canPromoteScheduledOrder($orderId): array
+    {
+        try {
+            $db = App::getInstance()->db;
+
+            // Get the order
+            $stmt = $db->prepare("SELECT * FROM neighborhub_orders WHERE id = ?");
+            $stmt->execute([$orderId]);
+            $order = $stmt->fetch(PDO::FETCH_ASSOC);
+
+            if (!$order) {
+                return ['can_promote' => false, 'reason' => 'order_not_found'];
+            }
+
+            // Check 1: Merchant must be online
+            $merchant = Merchant::getMerchantById($order['merchant_id']);
+            if (!$merchant) {
+                return ['can_promote' => false, 'reason' => 'merchant_not_found'];
+            }
+
+            $operStatus = Merchant::getOperationalStatus($merchant);
+            if ($operStatus['status'] !== 'open') {
+                return [
+                    'can_promote' => false,
+                    'reason' => 'merchant_offline',
+                    'detail' => $operStatus['reason'] ?? 'unknown'
+                ];
+            }
+
+            // Check 2: All items must have active categories
+            $itemStmt = $db->prepare(
+                "SELECT oi.id, oi.product_id, p.name 
+                 FROM neighborhub_order_items oi
+                 JOIN neighborhub_products p ON oi.product_id = p.id
+                 WHERE oi.order_id = ?"
+            );
+            $itemStmt->execute([$orderId]);
+            
+            $missingItems = [];
+            while ($item = $itemStmt->fetch(PDO::FETCH_ASSOC)) {
+                // Check if product has an active menu assignment for this merchant
+                $hasActive = Menu::productHasActiveMenuAssignment(
+                    $item['product_id'],
+                    $order['merchant_id']
+                );
+                
+                if (!$hasActive) {
+                    $missingItems[] = [
+                        'product_id' => $item['product_id'],
+                        'product_name' => $item['name']
+                    ];
+                }
+            }
+
+            if (!empty($missingItems)) {
+                return [
+                    'can_promote' => false,
+                    'reason' => 'missing_active_menus',
+                    'missing_items' => $missingItems
+                ];
+            }
+
+            return ['can_promote' => true, 'reason' => 'ready'];
+        } catch (Exception $e) {
+            error_log('Order::canPromoteScheduledOrder() failed: ' . $e->getMessage());
+            return ['can_promote' => false, 'reason' => 'error', 'error' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Promote a scheduled order to PENDING_CONFIRMATION
+     * Called when merchant accepts the scheduled order in dashboard
+     * This triggers Stripe payment capture
+     * 
+     * @param int $orderId
+     * @return array ['success' => bool, 'message' => string, 'payment_intent_id' => string]
+     */
+    public static function promoteFromScheduled($orderId): array
+    {
+        try {
+            $db = App::getInstance()->db;
+
+            // Validate order can be promoted
+            $validation = self::canPromoteScheduledOrder($orderId);
+            if (!$validation['allowed']) {
+                return [
+                    'success' => false,
+                    'error' => 'Order cannot be promoted: ' . $validation['reason'],
+                    'validation_error' => $validation
+                ];
+            }
+
+            // Get order details
+            $stmt = $db->prepare("SELECT * FROM neighborhub_orders WHERE id = ?");
+            $stmt->execute([$orderId]);
+            $order = $stmt->fetch(PDO::FETCH_ASSOC);
+
+            if (!$order) {
+                return ['success' => false, 'error' => 'Order not found'];
+            }
+
+            // 🌟 KEY: Capture Stripe payment if payment intent exists
+            if (!empty($order['stripe_payment_intent_id'])) {
+                try {
+                    \Stripe\Stripe::setApiKey(getenv('STRIPE_SECRET_KEY'));
+                    $paymentIntent = \Stripe\PaymentIntent::retrieve($order['stripe_payment_intent_id']);
+                    
+                    // Capture the authorized payment
+                    if ($paymentIntent->status === 'requires_capture') {
+                        $paymentIntent->capture();
+                    }
+                } catch (Exception $stripeError) {
+                    error_log("Stripe capture failed for order $orderId: " . $stripeError->getMessage());
+                    return [
+                        'success' => false,
+                        'error' => 'Payment capture failed: ' . $stripeError->getMessage()
+                    ];
+                }
+            }
+
+            // Update order state and scheduled status
+            $updateStmt = $db->prepare(
+                "UPDATE neighborhub_orders 
+                 SET state = 'PENDING_CONFIRMATION', 
+                     scheduled_status = 'confirmed',
+                     updated_at = NOW()
+                 WHERE id = ?"
+            );
+            $updateStmt->execute([$orderId]);
+
+            // 🔔 Send notification to customer that their order was accepted
+            NotificationService::notifyCustomerScheduledOrderAccepted($orderId, $order['customer_id']);
+
+            return [
+                'success' => true,
+                'message' => 'Order promoted to PENDING_CONFIRMATION and payment captured',
+                'payment_intent_id' => $order['stripe_payment_intent_id'] ?? null
+            ];
+        } catch (Exception $e) {
+            error_log('Order::promoteFromScheduled() failed: ' . $e->getMessage());
+            return [
+                'success' => false,
+                'error' => 'Error promoting order: ' . $e->getMessage()
+            ];
+        }
+    }
+
+    /**
+     * Cancel a scheduled order
+     * Called when customer cancels or merchant rejects
+     * This should trigger Stripe refund for authorized payments
+     * 
+     * @param int $orderId
+     * @param string $reason - 'customer_requested', 'merchant_rejected', etc
+     * @return array ['success' => bool, 'message' => string, 'payment_intent_id' => string]
+     */
+    public static function cancelScheduled($orderId, $reason = 'customer_requested'): array
+    {
+        try {
+            $db = App::getInstance()->db;
+
+            // Get order details
+            $stmt = $db->prepare("SELECT * FROM neighborhub_orders WHERE id = ?");
+            $stmt->execute([$orderId]);
+            $order = $stmt->fetch(PDO::FETCH_ASSOC);
+
+            if (!$order) {
+                return [
+                    'success' => false,
+                    'message' => 'Order not found',
+                    'error' => 'Order not found'
+                ];
+            }
+
+            if ($order['state'] !== 'SCHEDULED_PENDING') {
+                return [
+                    'success' => false,
+                    'message' => "Order must be in SCHEDULED_PENDING state to cancel. Current state: {$order['state']}",
+                    'error' => "Order must be in SCHEDULED_PENDING state to cancel. Current state: {$order['state']}"
+                ];
+            }
+
+            // 🌟 KEY: Cancel/refund Stripe payment if payment intent exists
+            if (!empty($order['stripe_payment_intent_id'])) {
+                try {
+                    \Stripe\Stripe::setApiKey(getenv('STRIPE_SECRET_KEY'));
+                    $paymentIntent = \Stripe\PaymentIntent::retrieve($order['stripe_payment_intent_id']);
+                    
+                    // Cancel the authorized payment (refund if already captured)
+                    if ($paymentIntent->status === 'requires_capture') {
+                        // Payment not yet captured - just cancel
+                        $paymentIntent->cancel();
+                    } else if ($paymentIntent->status === 'succeeded') {
+                        // Payment already captured - create a refund
+                        \Stripe\Refund::create(['payment_intent' => $order['stripe_payment_intent_id']]);
+                    }
+                } catch (Exception $stripeError) {
+                    error_log("Stripe cancel/refund failed for order $orderId: " . $stripeError->getMessage());
+                    // Log but don't fail - proceed with order cancellation even if Stripe fails
+                    // The admin will need to manually handle the Stripe refund
+                }
+            }
+
+            // Update order: mark as cancelled
+            $updateStmt = $db->prepare(
+                "UPDATE neighborhub_orders 
+                 SET scheduled_status = 'cancelled',
+                     state = 'CANCELLED',
+                     cancelled_at = NOW(),
+                     updated_at = NOW()
+                 WHERE id = ?"
+            );
+            $updateStmt->execute([$orderId]);
+
+            // Store cancellation reason in meta
+            $meta = $order['meta'] ? json_decode($order['meta'], true) : [];
+            $meta['cancellation_reason'] = $reason;
+            $meta['cancelled_at'] = date('Y-m-d H:i:s');
+            
+            $metaStmt = $db->prepare("UPDATE neighborhub_orders SET meta = ? WHERE id = ?");
+            $metaStmt->execute([json_encode($meta), $orderId]);
+
+            // 🔔 Send notification to customer that their order was rejected
+            if ($reason === 'merchant_rejected') {
+                NotificationService::notifyCustomerScheduledOrderRejected($orderId, $order['customer_id'], 'Merchant was unable to fulfill this order');
+            }
+
+            return [
+                'success' => true,
+                'message' => 'Scheduled order cancelled and payment refunded',
+                'stripe_refund_required' => !empty($order['stripe_payment_intent_id']),
+                'payment_intent_id' => $order['stripe_payment_intent_id'] ?? null
+            ];
+        } catch (Exception $e) {
+            error_log('Order::cancelScheduled() failed: ' . $e->getMessage());
+            return [
+                'success' => false,
+                'message' => 'Error cancelling order: ' . $e->getMessage(),
+                'error' => 'Error cancelling order: ' . $e->getMessage()
+            ];
+        }
+    }
+
+    /**
+     * Get items for an order with category information
+     * Used to check which items belong to active categories
+     * 
+     * @param int $orderId
+     * @return array Items with category status
+     */
+    public static function getItemsWithCategoryStatus($orderId): array
+    {
+        try {
+            $db = App::getInstance()->db;
+            $order = self::getOrderById($orderId);
+            
+            if (!$order) {
+                return [];
+            }
+
+            $stmt = $db->prepare(
+                "SELECT oi.*, p.name as product_name, 
+                        CASE WHEN mc.status = 'active' AND m.is_active = 1 
+                             THEN 'active' ELSE 'inactive' END as category_status
+                 FROM neighborhub_order_items oi
+                 JOIN neighborhub_products p ON oi.product_id = p.id
+                 LEFT JOIN neighborhub_menu_items mi ON oi.product_id = mi.product_id
+                 LEFT JOIN neighborhub_menu_categories mc ON mi.category_id = mc.id
+                 LEFT JOIN neighborhub_menus m ON mc.menu_id = m.id
+                 WHERE oi.order_id = ?
+                 ORDER BY oi.id ASC"
+            );
+            $stmt->execute([$orderId]);
+            
+            $items = [];
+            while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+                $items[] = $row;
+            }
+            
+            return $items;
+        } catch (Exception $e) {
+            error_log('Order::getItemsWithCategoryStatus() failed: ' . $e->getMessage());
+            return [];
+        }
+    }
 }
+

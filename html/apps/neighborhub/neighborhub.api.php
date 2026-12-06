@@ -35,7 +35,9 @@ $request = array_merge($_GET, $_POST, $decodedJson);
 //error_log("Consolidated API Context: " . print_r($request, true));
 
 
-$action = $_REQUEST['action'] ?? $request['action'] ?? null;
+$action = getenv('HOLODECK_INSTANCE') === '1'
+  ? ($_GET['action'] ?? null)
+  : ($_REQUEST['action'] ?? $request['action'] ?? null);
 
 if (!$action) {
   http_response_code(400);
@@ -63,10 +65,9 @@ if (!in_array($action, array(
   'revert_merchant_storefront',
   'register_customer',
   'verify_registration',
+  'get_unread_notification_count',
 ))) {
   if (!isset($_SESSION['user']) || empty($_SESSION['user']['id'])) {
-    error_log('----here----------------------------------------------');
-    error_log(print_r($_SESSION['user'], true));
     http_response_code(401);
     exit(json_encode(array(
       'success' => false,
@@ -77,6 +78,7 @@ if (!in_array($action, array(
 
 App::getInstance('neighborhub')->includeClass('assetmanager');
 App::getInstance('neighborhub')->includeClass('HubSignalingEngine');
+App::getInstance('neighborhub')->includeClass('NotificationService'); // Phase 2: Notifications
 
 
 // Route to appropriate handler
@@ -263,8 +265,16 @@ try {
     // ============================================================================
     // IN-STORE MERCHANT POINT OF SALE (POS) TICKET SUBMISSION
     // ============================================================================
+    case 'quote_pos_order':
+      handle_quote_pos_order($request);
+      break;
+
     case 'create_pos_order':
       handle_create_pos_order($request);
+      break;
+
+    case 'complete_walk_in':
+      handle_complete_walk_in($request);
       break;
 
     case 'confirm_order':
@@ -281,6 +291,21 @@ try {
 
     case 'get_pending_orders':
       handle_get_pending_orders($request);
+      break;
+
+    // 🌟 NEW: Get scheduled orders (waiting for merchant to come online)
+    case 'get_scheduled_orders':
+      handle_get_scheduled_orders($request);
+      break;
+
+    // 🌟 NEW: Get customer's scheduled orders (for customer dashboard page)
+    case 'get_customer_scheduled_orders':
+      handle_get_customer_scheduled_orders($request);
+      break;
+
+    // 🌟 NEW: Get scheduled orders status (for polling updates)
+    case 'get_scheduled_orders_status':
+      handle_get_scheduled_orders_status($request);
       break;
 
     case 'update_product_availability':
@@ -663,10 +688,63 @@ try {
       if (!$merchant) {
         send_json_response(['success' => false, 'error' => 'Merchant not found.'], 404);
       }
+      
+      // 🌟 NEW: Check if merchant is online and if scheduling is available
       $operationalStatus = Merchant::getOperationalStatus($merchant);
-      if ($operationalStatus['status'] !== 'open') {
-        send_json_response(['success' => false, 'error' => 'This merchant is not currently accepting orders. ' . $operationalStatus['message']], 409);
+      $merchantIsOffline = ($operationalStatus['status'] !== 'open');
+      $schedulingPreference = $request['scheduling_preference'] ?? 'asap'; // 'asap' or datetime string
+      $scheduledFor = null;
+      $scheduledReason = 'merchant_offline';
+      
+      // If merchant is offline, check if scheduling is allowed
+      if ($merchantIsOffline) {
+        $canSchedule = Merchant::canScheduleOrders($merchant);
+        if (!$canSchedule['allowed']) {
+          send_json_response([
+            'success' => false,
+            'error' => 'This merchant is not currently accepting orders and scheduling is not available. ' . $canSchedule['message']
+          ], 409);
+        }
+        
+        // Parse scheduling preference if provided
+        // A closed merchant can only receive orders for a future time when it is open
+        if (empty($schedulingPreference) || $schedulingPreference === 'asap') {
+          send_json_response([
+            'success' => false,
+            'error' => 'This merchant is currently closed. Please choose a scheduled time when they are open. ' . $canSchedule['message']
+          ], 409);
+        }
+        try {
+          $scheduledFor = new DateTime($schedulingPreference);
+        } catch (Exception $e) {
+          send_json_response(['success' => false, 'error' => 'Invalid scheduling time provided.'], 400);
+        }
+        $nowImmutable = new DateTimeImmutable('now');
+        $scheduledImmutable = DateTimeImmutable::createFromMutable($scheduledFor);
+        $hoursData = is_array($merchant) ? ($merchant['store_hours'] ?? []) : ($merchant->store_hours ?? []);
+        if (!class_exists('VendorHoursChecker')) {
+          $app->includeClass('VendorHoursChecker');
+        }
+        if (
+          $scheduledImmutable <= $nowImmutable
+          || $scheduledImmutable > $nowImmutable->modify('+7 days')
+          || !VendorHoursChecker::isOpen($hoursData, $scheduledImmutable)
+        ) {
+          send_json_response([
+            'success' => false,
+            'error' => 'The selected time is not available. Please choose a time when the merchant is open. ' . $canSchedule['message']
+          ], 409);
+        }
+      } else if (!empty($request['scheduling_preference']) && $request['scheduling_preference'] !== 'asap') {
+        // Customer chose to schedule even though merchant is online (customer preference)
+        $scheduledReason = 'customer_preference';
+        try {
+          $scheduledFor = new DateTime($schedulingPreference);
+        } catch (Exception $e) {
+          send_json_response(['success' => false, 'error' => 'Invalid scheduling time provided.'], 400);
+        }
       }
+      
       $sandboxMode = !empty($merchant->sandbox_mode);
       $merchantItems = [];
       $stripeLineItems = [];
@@ -928,7 +1006,7 @@ try {
             'address' => $request['delivery_address'],
             'lat'     => $request['delivery_lat'],
             'lon'     => $request['delivery_lon'],
-            'notes'   => $request['notes'] ?? '',
+            'notes'   => $request['delivery_notes'] ?? $request['notes'] ?? '',
           ),
           'subtotal_amount'       => $platformTotal,
           'delivery_fee'          => $deliveryFee,
@@ -938,6 +1016,10 @@ try {
           'sales_tax'             => $sales_tax,
           'total_amount'          => round($totalCheckoutAmountWithFees, 2),
           'sandbox_mode'          => $sandboxMode,
+          // 🌟 NEW: Scheduling support
+          'scheduled_for'         => $scheduledFor ? $scheduledFor->format('Y-m-d H:i:s') : null,
+          'scheduled_reason'      => $scheduledReason,
+          'merchant_is_offline'   => $merchantIsOffline,
         ];
 
         if ($sandboxMode) {
@@ -950,13 +1032,15 @@ try {
             'line_items' => $stripeLineItems,
             'mode' => 'payment',
             'payment_intent_data' => [
-              'capture_method' => 'manual',
+              'capture_method' => 'manual',  // 🌟 KEY: Don't capture yet - wait for merchant acceptance
+              'setup_future_usage' => 'off_session',  // Allow future off-session charges if needed
             ],
             'success_url' => $checkout_return_url . '&action=checkout_success&session_key=' . $return_key,
             'cancel_url' => $checkout_cancel_url . '&action=checkout_cancelled',
             'metadata' => [
               'customer_id' => $customer->id,
-              'session_key' => $return_key
+              'session_key' => $return_key,
+              'is_scheduled' => $merchantIsOffline ? 'true' : 'false',  // 🌟 NEW: Track if order is scheduled
             ],
           ]);
 
@@ -1027,6 +1111,10 @@ try {
       break;
 
     case 'mock_stripe_success_webhook':
+      $app = App::getInstance('neighborhub');
+      $db = $app->db;
+      $app->includeModel('order');
+      
       $pendingOrder = $_SESSION['nh_pending_checkout'] ?? null;
       if (!$pendingOrder) {
         die("No active checkout context session was found to process.");
@@ -1043,25 +1131,58 @@ try {
             $merchantSubtotal += ($item['unit_price'] * $item['quantity']);
           }
 
-          $orderStmt = $db->prepare(
-            "INSERT INTO neighborhub_orders (customer_id, merchant_id, total_amount, state) 
-                 VALUES (?, ?, ?, 'PENDING_CONFIRMATION')"
-          );
-          $orderStmt->execute([$customerId, intval($merchantId), $merchantSubtotal]);
-          $newOrderId = $db->lastInsertId();
-
-          foreach ($lineItems as $item) {
-            $itemStmt = $db->prepare(
-              "INSERT INTO neighborhub_order_items (order_id, product_id, quantity, unit_price, customizations) 
-                     VALUES (?, ?, ?, ?, ?)"
+          // 🌟 NEW: Check if this is a scheduled order
+          $isScheduled = !empty($pendingOrder['merchant_is_offline']) && $pendingOrder['merchant_is_offline'];
+          
+          if ($isScheduled) {
+            // 🌟 Use createScheduled() for offline merchant orders
+            // Extract all the necessary fields from pendingOrder
+            $newOrderId = Order::createScheduled(
+              customer_id: $customerId,
+              merchantId: intval($merchantId),
+              itemsArray: $lineItems,
+              subtotal: $merchantSubtotal,
+              processingFee: floatval($pendingOrder['processing_fee'] ?? 0),
+              platformFee: floatval($pendingOrder['platform_fee'] ?? 0),
+              deliveryRequested: intval($pendingOrder['delivery_requested'] ?? 0),
+              deliveryFee: floatval($pendingOrder['delivery_fee'] ?? 0),
+              tips: floatval($pendingOrder['tips'] ?? 0),
+              salesTax: floatval($pendingOrder['sales_tax'] ?? 0),
+              totalAmount: floatval($pendingOrder['total_amount'] ?? 0),
+              pickupAddress: null,  // For now, merchant pickup
+              deliveryAddress: $pendingOrder['delivery_requested'] ? $pendingOrder['delivery_location']['address'] : null,
+              notes: $pendingOrder['delivery_location']['notes'] ?? '',
+              scheduledFor: $pendingOrder['scheduled_for'],
+              scheduledReason: $pendingOrder['scheduled_reason'] ?? 'merchant_offline',
+              stripePaymentIntentId: $_REQUEST['payment_intent_id'] ?? null,  // Will be set later
+              meta: json_encode([
+                'delivery_location' => $pendingOrder['delivery_location'] ?? null,
+                'merchants_coordinates' => $pendingOrder['merchants_coordinates'] ?? null,
+              ]),
+              sandboxMode: intval($pendingOrder['sandbox_mode'] ?? 0)
             );
-            $itemStmt->execute([
-              intval($newOrderId),
-              intval($item['product_id']),
-              intval($item['quantity']),
-              floatval($item['unit_price']),
-              json_encode($item['customizations'])
-            ]);
+          } else {
+            // Regular immediate order
+            $orderStmt = $db->prepare(
+              "INSERT INTO neighborhub_orders (customer_id, merchant_id, total_amount, state) 
+                   VALUES (?, ?, ?, 'PENDING_CONFIRMATION')"
+            );
+            $orderStmt->execute([$customerId, intval($merchantId), $merchantSubtotal]);
+            $newOrderId = $db->lastInsertId();
+
+            foreach ($lineItems as $item) {
+              $itemStmt = $db->prepare(
+                "INSERT INTO neighborhub_order_items (order_id, product_id, quantity, unit_price, customizations) 
+                       VALUES (?, ?, ?, ?, ?)"
+              );
+              $itemStmt->execute([
+                intval($newOrderId),
+                intval($item['product_id']),
+                intval($item['quantity']),
+                floatval($item['unit_price']),
+                json_encode($item['customizations'])
+              ]);
+            }
           }
         }
 
@@ -1075,6 +1196,117 @@ try {
       } catch (Exception $e) {
         $db->rollBack();
         echo json_encode(['success' => false, 'error' => "Fatal database integrity failure processing split merchant orders: " . $e->getMessage()]);
+      }
+      break;
+
+    // 🌟 NEW: Promote a scheduled order to pending merchant acceptance (and capture Stripe payment)
+    case 'promote_scheduled_order':
+      $app = App::getInstance('neighborhub');
+      $db = $app->db;
+      $app->includeModel('order');
+      
+      try {
+        $orderId = intval($request['order_id'] ?? 0);
+        if (!$orderId) {
+          send_json_response(['success' => false, 'error' => 'Order ID is required.'], 400);
+        }
+
+        $order = Order::getOrderById($orderId);
+        if (!$order) {
+          send_json_response(['success' => false, 'error' => 'Order not found.'], 404);
+        }
+
+        if ($order->state !== 'SCHEDULED_PENDING') {
+          send_json_response([
+            'success' => false,
+            'error' => 'Order is not in SCHEDULED_PENDING state. Current state: ' . $order->state
+          ], 409);
+        }
+
+        // Check if we can promote this order
+        $canPromote = Order::canPromoteScheduledOrder($orderId);
+        if (!$canPromote['can_promote']) {
+          send_json_response([
+            'success' => false,
+            'error' => 'Cannot promote this scheduled order: ' . $canPromote['reason'],
+            'details' => $canPromote
+          ], 409);
+        }
+
+        // 🌟 KEY: Promote from scheduled state to pending merchant acceptance
+        // This includes capturing the Stripe payment
+        $result = Order::promoteFromScheduled($orderId);
+        
+        if (!$result['success']) {
+          send_json_response([
+            'success' => false,
+            'error' => 'Failed to promote order: ' . $result['error']
+          ], 500);
+        }
+
+        send_json_response([
+          'success' => true,
+          'message' => 'Order promoted successfully and payment captured.',
+          'order_id' => $orderId,
+          'payment_intent_id' => $result['payment_intent_id'] ?? null,
+        ]);
+
+      } catch (Exception $e) {
+        send_json_response([
+          'success' => false,
+          'error' => 'Error promoting scheduled order: ' . $e->getMessage()
+        ], 500);
+      }
+      break;
+
+    // 🌟 NEW: Cancel a scheduled order and refund Stripe payment
+    case 'cancel_scheduled_order':
+      $app = App::getInstance('neighborhub');
+      $db = $app->db;
+      $app->includeModel('order');
+      
+      try {
+        $orderId = intval($request['order_id'] ?? 0);
+        if (!$orderId) {
+          send_json_response(['success' => false, 'error' => 'Order ID is required.'], 400);
+        }
+
+        $reason = $request['reason'] ?? 'No reason provided';
+
+        $order = Order::getOrderById($orderId);
+        if (!$order) {
+          send_json_response(['success' => false, 'error' => 'Order not found.'], 404);
+        }
+
+        if ($order->state !== 'SCHEDULED_PENDING') {
+          send_json_response([
+            'success' => false,
+            'error' => 'Order is not in SCHEDULED_PENDING state. Current state: ' . $order->state
+          ], 409);
+        }
+
+        // 🌟 Cancel the scheduled order and refund payment
+        $result = Order::cancelScheduled($orderId, $reason);
+        
+        if (!$result['success']) {
+          send_json_response([
+            'success' => false,
+            'error' => 'Failed to cancel order: ' . $result['error']
+          ], 500);
+        }
+
+        send_json_response([
+          'success' => true,
+          'message' => 'Scheduled order cancelled and payment refunded.',
+          'order_id' => $orderId,
+          'payment_intent_id' => $result['payment_intent_id'] ?? null,
+        ]);
+
+      } catch (Exception $e) {
+        send_json_response([
+          'success' => false,
+          'error' => 'Error cancelling scheduled order: ' . $e->getMessage()
+        ], 500);
       }
       break;
 
@@ -1672,8 +1904,181 @@ try {
       ]);
       break;
 
+    // 🔔 PHASE 2: Notification System Endpoints
+
+    case 'get_notifications':
+      authenticate_user($request);
+      $app = App::getInstance('neighborhub');
+      $app->includeModel('notification');
+      
+      try {
+        $userId = $_SESSION['user']['id'] ?? 0;
+        $userType = $request['user_type'] ?? 'customer'; // 'merchant' or 'customer'
+        $status = $request['status'] ?? 'unread'; // 'unread', 'read', 'dismissed', 'all'
+        $limit = intval($request['limit'] ?? 50);
+        $offset = intval($request['offset'] ?? 0);
+        
+        $notifications = Notification::getForUser($userId, $userType, $status, $limit, $offset);
+        
+        send_json_response([
+          'success' => true,
+          'data' => $notifications,
+          'count' => count($notifications)
+        ]);
+      } catch (Exception $e) {
+        error_log("get_notifications error: " . $e->getMessage());
+        send_json_response(['success' => false, 'error' => $e->getMessage()], 500);
+      }
+      break;
+
+    case 'get_unread_notification_count':
+      // Anonymous visitors (e.g. guest checkout) simply have no notifications
+      if (empty($_SESSION['user']['id'])) {
+        send_json_response(['success' => true, 'unread_count' => 0]);
+      }
+      $app = App::getInstance('neighborhub');
+      $app->includeModel('notification');
+      
+      try {
+        $userId = $_SESSION['user']['id'] ?? 0;
+        $userType = $request['user_type'] ?? 'customer';
+        
+        $count = Notification::getUnreadCount($userId, $userType);
+        
+        send_json_response([
+          'success' => true,
+          'unread_count' => $count
+        ]);
+      } catch (Exception $e) {
+        error_log("get_unread_notification_count error: " . $e->getMessage());
+        send_json_response(['success' => false, 'error' => $e->getMessage()], 500);
+      }
+      break;
+
+    case 'mark_notification_read':
+      authenticate_user($request);
+      $app = App::getInstance('neighborhub');
+      $app->includeModel('notification');
+      
+      try {
+        $notificationId = intval($request['notification_id'] ?? 0);
+        if (!$notificationId) {
+          send_json_response(['success' => false, 'error' => 'notification_id is required'], 400);
+        }
+        
+        $result = Notification::markAsRead($notificationId);
+        
+        send_json_response([
+          'success' => $result,
+          'message' => $result ? 'Notification marked as read' : 'Failed to mark notification as read'
+        ]);
+      } catch (Exception $e) {
+        error_log("mark_notification_read error: " . $e->getMessage());
+        send_json_response(['success' => false, 'error' => $e->getMessage()], 500);
+      }
+      break;
+
+    case 'mark_all_notifications_read':
+      authenticate_user($request);
+      $app = App::getInstance('neighborhub');
+      $app->includeModel('notification');
+      
+      try {
+        $userId = $_SESSION['user']['id'] ?? 0;
+        $userType = $request['user_type'] ?? 'customer';
+        
+        $result = Notification::markAllAsRead($userId, $userType);
+        
+        send_json_response([
+          'success' => $result,
+          'message' => $result ? 'All notifications marked as read' : 'Failed to mark notifications as read'
+        ]);
+      } catch (Exception $e) {
+        error_log("mark_all_notifications_read error: " . $e->getMessage());
+        send_json_response(['success' => false, 'error' => $e->getMessage()], 500);
+      }
+      break;
+
+    case 'dismiss_notification':
+      authenticate_user($request);
+      $app = App::getInstance('neighborhub');
+      $app->includeModel('notification');
+      
+      try {
+        $notificationId = intval($request['notification_id'] ?? 0);
+        if (!$notificationId) {
+          send_json_response(['success' => false, 'error' => 'notification_id is required'], 400);
+        }
+        
+        $result = Notification::dismiss($notificationId);
+        
+        send_json_response([
+          'success' => $result,
+          'message' => $result ? 'Notification dismissed' : 'Failed to dismiss notification'
+        ]);
+      } catch (Exception $e) {
+        error_log("dismiss_notification error: " . $e->getMessage());
+        send_json_response(['success' => false, 'error' => $e->getMessage()], 500);
+      }
+      break;
+
+    case 'delete_notification':
+      authenticate_user($request);
+      $app = App::getInstance('neighborhub');
+      $app->includeModel('notification');
+      
+      try {
+        $notificationId = intval($request['notification_id'] ?? 0);
+        if (!$notificationId) {
+          send_json_response(['success' => false, 'error' => 'notification_id is required'], 400);
+        }
+        
+        $result = Notification::delete($notificationId);
+        
+        send_json_response([
+          'success' => $result,
+          'message' => $result ? 'Notification deleted' : 'Failed to delete notification'
+        ]);
+      } catch (Exception $e) {
+        error_log("delete_notification error: " . $e->getMessage());
+        send_json_response(['success' => false, 'error' => $e->getMessage()], 500);
+      }
+      break;
+
+    case 'delete_all_dismissed_notifications':
+      authenticate_user($request);
+      $app = App::getInstance('neighborhub');
+      $app->includeModel('notification');
+      
+      try {
+        $userId = $_SESSION['user']['id'];
+        $userType = get_var('view', 'customer') === 'merchant' ? 'merchant' : 'customer';
+        
+        // Get all dismissed notifications for this user
+        $db = $app->db;
+        $stmt = $db->prepare(
+          "DELETE FROM neighborhub_notifications 
+           WHERE recipient_id = ? AND recipient_type = ? AND status = 'dismissed'"
+        );
+        $result = $stmt->execute([$userId, $userType]);
+        
+        send_json_response([
+          'success' => $result,
+          'message' => $result ? 'Dismissed notifications deleted' : 'Failed to delete dismissed notifications'
+        ]);
+      } catch (Exception $e) {
+        error_log("delete_all_dismissed_notifications error: " . $e->getMessage());
+        send_json_response(['success' => false, 'error' => $e->getMessage()], 500);
+      }
+      break;
+
     case 'export_data':
       handle_export_data($request);
+      break;
+
+    // 🌟 NEW: WebSocket broadcast (called when WebSocket server is running)
+    case 'websocket_broadcast':
+      handle_websocket_broadcast($request);
       break;
 
     default:
@@ -1711,8 +2116,24 @@ function handle_get_merchant_operational_status(array $request): void
   if (!$merchant) {
     send_json_response(['success' => false, 'error' => 'Merchant not found.'], 404);
   }
+  
+  $operationalStatus = Merchant::getOperationalStatus($merchant);
+  $canScheduleResult = Merchant::canScheduleOrders($merchant);
+  
   header('Cache-Control: no-store');
-  send_json_response(['success' => true, 'merchant_id' => $merchantId, 'operational_status' => Merchant::getOperationalStatus($merchant)]);
+  send_json_response([
+    'success' => true,
+    'merchant_id' => $merchantId,
+    'data' => [
+      'status' => $operationalStatus['status'],
+      'reason' => $operationalStatus['reason'] ?? '',
+      'label' => $operationalStatus['label'] ?? '',
+      'message' => $operationalStatus['message'] ?? '',
+      'can_schedule' => $canScheduleResult['allowed'] ?? false,
+      'reopen_time' => $operationalStatus['reopen_time'] ?? '',
+      'urgency' => $operationalStatus['urgency'] ?? ''
+    ]
+  ]);
 }
 
 function handle_get_merchant_storefront(array $request): void
@@ -2387,92 +2808,93 @@ function handle_list_customer_orders($request)
   )));
 }
 
-function handle_create_pos_order($request)
+function neighborhub_pos_context(array $request): array
 {
+  if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+    send_json_response(['success' => false, 'error' => 'POST is required.'], 405);
+  }
+  $merchantId = filter_var($request['merchant_id'] ?? null, FILTER_VALIDATE_INT);
+  if (!$merchantId || $merchantId < 1) {
+    send_json_response(['success' => false, 'error' => 'A valid merchant is required.'], 400);
+  }
   $app = App::getInstance('neighborhub');
-  $db = $app->db;
-  $merchantId = isset($request['merchant_id']) ? intval($request['merchant_id']) : null;
-  $items = isset($request['items']) && is_array($request['items']) ? $request['items'] : [];
-  $paymentMethod = isset($request['payment_method']) ? sanitize_text_field($request['payment_method']) : 'CASH';
-
-  if (!$merchantId || empty($items)) {
-    http_response_code(400);
-    exit(json_encode(['success' => false, 'error' => 'POS orders require a valid merchant scope and an items selection array.']));
+  $userId = (int) $_SESSION['user']['id'];
+  if (!validateMerchantStaff($userId, $merchantId) && empty($app->user->is_admin)) {
+    send_json_response(['success' => false, 'error' => 'Merchant staff access is required.'], 403);
   }
+  $app->includeModel('merchant');
+  $app->includeModel('menu');
+  $app->includeClass('WalkInCheckout');
+  return [$app, $merchantId, $userId];
+}
 
-  if (!validateMerchantStaff($_SESSION['user']['id'], $merchantId) && !($app->user->is_admin ?? false)) {
-    http_response_code(403);
-    exit(json_encode(['success' => false, 'error' => 'Access Denied: Your account profile is not registered to this checkout terminal.']));
-  }
-
-  $platformSubtotal = 0;
-  $processedItems = [];
-
-  foreach ($items as $item) {
-    $productId = intval($item['product_id']);
-    $qty = intval($item['quantity']);
-
-    $stmt = $db->prepare("SELECT name, price FROM neighborhub_products WHERE id = ? AND merchant_id = ?");
-    $stmt->execute([$productId, $merchantId]);
-    $productRow = $stmt->fetch(PDO::FETCH_ASSOC);
-
-    if (!$productRow) continue;
-
-    $verifiedUnitPrice = floatval($productRow['price']);
-    $platformSubtotal += ($verifiedUnitPrice * $qty);
-
-    $processedItems[] = [
-      'product_id' => $productId,
-      'quantity' => $qty,
-      'price_at_order' => $verifiedUnitPrice,
-      'customizations' => $item['customizations'] ?? null
-    ];
-  }
-
-  $salesTaxCalculated = round($platformSubtotal * 0.0825, 2);
-  $totalAmountFinal = $platformSubtotal + $salesTaxCalculated;
-
-  $db->beginTransaction();
+function handle_quote_pos_order(array $request): void
+{
+  [$app, $merchantId, $userId] = neighborhub_pos_context($request);
   try {
-    $orderStmt = $db->prepare(
-      "INSERT INTO neighborhub_orders 
-         (customer_id, merchant_id, subtotal_amount, sales_tax, total_amount, state, order_type, payment_method, notes) 
-         VALUES (NULL, ?, ?, ?, ?, 'PAID_RETAIL', 'WALK_IN', ?, 'Counter POS Transaction')"
-    );
-    $orderStmt->execute([
-      $merchantId,
-      $platformSubtotal,
-      $salesTaxCalculated,
-      $totalAmountFinal,
-      $paymentMethod
-    ]);
-    $newOrderId = $db->lastInsertId();
-
-    foreach ($processedItems as $pItem) {
-      $itemStmt = $db->prepare(
-        "INSERT INTO neighborhub_order_items (order_id, product_id, quantity, unit_price, customizations) 
-           VALUES (?, ?, ?, ?, ?)"
-      );
-      $itemStmt->execute([
-        $newOrderId,
-        $pItem['product_id'],
-        $pItem['quantity'],
-        $pItem['price_at_order'],
-        json_encode($pItem['customizations'])
-      ]);
+    $merchant = Merchant::getMerchantById($merchantId);
+    if (!$merchant) {
+      send_json_response(['success' => false, 'error' => 'Merchant not found.'], 404);
     }
+    $quote = (new WalkInCheckout($app->db))->quote($merchantId, $userId, $request, !empty($merchant->sandbox_mode));
+    send_json_response(['success' => true, 'quote' => $quote]);
+  } catch (InvalidArgumentException $exception) {
+    send_json_response(['success' => false, 'error' => $exception->getMessage()], 400);
+  } catch (DomainException $exception) {
+    send_json_response(['success' => false, 'error' => $exception->getMessage()], 409);
+  } catch (Throwable $exception) {
+    error_log('Walk-in POS quote failed: ' . $exception->getMessage());
+    send_json_response(['success' => false, 'error' => 'Unable to prepare the POS quote. No payment should be collected.'], 500);
+  }
+}
 
-    $db->commit();
+function handle_create_pos_order(array $request): void
+{
+  [$app, $merchantId, $userId] = neighborhub_pos_context($request);
+  if (($request['payment_confirmed'] ?? null) !== true || !is_string($request['quote_id'] ?? null)) {
+    send_json_response(['success' => false, 'error' => 'A quote and explicit payment confirmation are required.'], 400);
+  }
+  try {
+    $quote = (new WalkInCheckout($app->db))->complete($merchantId, $userId, $request['quote_id']);
+    send_json_response(['success' => true, 'order' => $quote]);
+  } catch (InvalidArgumentException $exception) {
+    send_json_response(['success' => false, 'error' => $exception->getMessage()], 400);
+  } catch (DomainException $exception) {
+    send_json_response(['success' => false, 'error' => $exception->getMessage()], 409);
+  } catch (Throwable $exception) {
+    error_log('Walk-in POS order recording failed: ' . $exception->getMessage());
+    send_json_response([
+      'success' => false,
+      'error' => 'The order could not be confirmed. Do not collect payment again; retry this same checkout or contact support.',
+    ], 500);
+  }
+}
 
-    echo json_encode([
-      'success' => true,
-      'order_id' => $newOrderId,
-      'message' => 'Counter sale completed successfully.'
-    ]);
-  } catch (Exception $e) {
-    $db->rollBack();
-    http_response_code(500);
-    exit(json_encode(['success' => false, 'error' => 'Database commit failure on terminal registration: ' . $e->getMessage()]));
+function handle_complete_walk_in(array $request): void
+{
+  [$app, $merchantId] = neighborhub_pos_context($request);
+  $orderId = filter_var($request['order_id'] ?? null, FILTER_VALIDATE_INT);
+  if (!$orderId || $orderId < 1) {
+    send_json_response(['success' => false, 'error' => 'A valid order is required.'], 400);
+  }
+  try {
+    $statement = $app->db->prepare(
+      "UPDATE neighborhub_orders SET state = 'DELIVERED', delivered_at = NOW(), updated_at = NOW()
+       WHERE id = ? AND merchant_id = ? AND order_type = 'WALK_IN'
+         AND delivery_requested = 0 AND state = 'READY_FOR_PICKUP'"
+    );
+    $statement->execute([$orderId, $merchantId]);
+    if ($statement->rowCount() !== 1) {
+      send_json_response(['success' => false, 'error' => 'Walk-in order is not ready for handoff.'], 409);
+    }
+    neighborhub_record_usage_event('order_state_changed', [
+      'from_state' => 'READY_FOR_PICKUP',
+      'to_state' => 'DELIVERED',
+    ], 'order-state-' . $orderId . '-DELIVERED', $merchantId);
+    send_json_response(['success' => true, 'message' => 'Walk-in order handed to customer.']);
+  } catch (Throwable $exception) {
+    error_log('Walk-in handoff failed: ' . $exception->getMessage());
+    send_json_response(['success' => false, 'error' => 'Unable to record the walk-in handoff.'], 500);
   }
 }
 
@@ -2482,7 +2904,7 @@ function handle_confirm_order($request)
   $app->includeModel('merchant');
   $app->includeModel('order');
 
-  $vaultApp = App::getInstance('Vault');
+  $vaultApp = App::getInstance('vault');
   $vaultApp->includeModel('vault');
 
   $orderId = isset($request['order_id']) ? intval($request['order_id']) : null;
@@ -2523,8 +2945,21 @@ function handle_confirm_order($request)
     )));
   }
 
+  $holodeckDelivery = getenv('HOLODECK_INSTANCE') === '1'
+    && ($order['order_type'] ?? '') === 'ONLINE';
+  if (getenv('HOLODECK_INSTANCE') === '1' && !$holodeckDelivery
+      && ((!empty($order['stripe_payment_intent_id']) && $order['stripe_payment_intent_id'] !== '{}')
+        || ($order['order_type'] ?? '') !== 'WALK_IN')) {
+    error_log('Holodeck blocked a payment or Vault deposit during order confirmation.');
+    send_json_response(['success' => false, 'error' => 'Holodeck cannot capture payments or deposit funds.'], 409);
+  }
+
   // --- NEW: CAPTURE STRIPE AUTHORIZATION ---
-  if (!empty($order['stripe_payment_intent_id']) && $order['stripe_payment_intent_id'] !== '{}') {
+  if (!$holodeckDelivery && empty($order['sandbox_mode']) && !empty($order['stripe_payment_intent_id']) && $order['stripe_payment_intent_id'] !== '{}') {
+    if (getenv('HOLODECK_INSTANCE') === '1') {
+      error_log('Holodeck blocked a Stripe capture during order confirmation.');
+      send_json_response(['success' => false, 'error' => 'Holodeck cannot capture payments.'], 409);
+    }
     try {
       // Ensure API key is configured
       $stripe_key = getenv('STRIPE_SECRET_KEY');
@@ -2547,14 +2982,20 @@ function handle_confirm_order($request)
     }
   }
 
-  $result = Order::confirmOrder($orderId);
+  if ($holodeckDelivery) {
+    try {
+      $result = Order::confirmHolodeckDelivery($orderId, $merchantId);
+    } catch (Throwable $exception) {
+      error_log('Holodeck delivery confirmation failed: ' . $exception->getMessage());
+      send_json_response(['success' => false, 'error' => 'Unable to confirm the simulated delivery.'], 500);
+    }
+    if (!$result) {
+      send_json_response(['success' => false, 'error' => 'Holodeck requires a pending sandbox manual-delivery order without a payment intent.'], 409);
+    }
+  } else {
+    $result = Order::confirmOrder($orderId);
+  }
   $order = Order::getOrderById($orderId);
-
-  // Add ALL funds from the Stripe transaction into the platform's central pool account (User ID: 1)
-  Vault::addFundsToUser(1, $order['total_amount'], "Customer Payment Deposit for Order #{$order['id']}");
-
-  // Hydrate orders with their respective items if requested
-  $new_card = render('components/cards/confirmed_order_card.php', array('order' => $order), true);
 
   if (!$result) {
     http_response_code(500);
@@ -2563,6 +3004,15 @@ function handle_confirm_order($request)
       'error' => 'Failed to confirm order'
     )));
   }
+
+  if (!$holodeckDelivery && ($order['order_type'] ?? '') !== 'WALK_IN' && empty($order['sandbox_mode'])) {
+    if (getenv('HOLODECK_INSTANCE') === '1') {
+      error_log('Holodeck blocked a Vault deposit after order confirmation.');
+      send_json_response(['success' => false, 'error' => 'Order confirmed, but Holodeck blocked the Vault deposit.'], 500);
+    }
+    Vault::addFundsToUser(1, $order['total_amount'], "Customer Payment Deposit for Order #{$order['id']}");
+  }
+  $new_card = render('components/cards/confirmed_order_card.php', array('order' => $order), true);
 
   neighborhub_record_usage_event('order_state_changed', [
     'from_state' => 'PENDING_CONFIRMATION',
@@ -2624,6 +3074,14 @@ function handle_deny_order($request)
     )));
   }
 
+  $manualPayment = ($order['order_type'] ?? '') === 'WALK_IN' && empty($order['sandbox_mode']);
+  if ($manualPayment && ($request['manual_refund_acknowledged'] ?? null) !== true) {
+    send_json_response([
+      'success' => false,
+      'error' => 'Any cash or external-terminal refund must be handled manually before cancelling this order.',
+    ], 409);
+  }
+
   // --- STRIPE PAYMENT CLEANUP (Cancel Authorization or Refund) ---
   if (!empty($order['stripe_payment_intent_id']) && $order['stripe_payment_intent_id'] !== '{}') {
     try {
@@ -2672,7 +3130,9 @@ function handle_deny_order($request)
   exit(json_encode(array(
     'success' => true,
     'order_id' => $orderId,
-    'message' => 'Order denied successfully and funds released'
+    'message' => $manualPayment
+      ? 'Order denied. Any refund must be handled manually.'
+      : (!empty($order['sandbox_mode']) ? 'Sandbox order denied; no payment was collected.' : 'Order denied successfully and funds released')
   )));
 }
 
@@ -2853,6 +3313,209 @@ function handle_get_pending_orders($request)
     ),
     'count' => count($pendingConfirmOrders) + count($confirmedOrders) + count($readyOrders),
   )));
+}
+
+// 🌟 NEW: Get scheduled orders waiting for merchant to come online
+function handle_get_scheduled_orders($request)
+{
+  $app = App::getInstance('neighborhub');
+  $app->includeModel('order');
+
+  $merchantId = isset($request['merchant_id']) ? intval($request['merchant_id']) : null;
+
+  if (!$merchantId) {
+    http_response_code(400);
+    exit(json_encode(array(
+      'success' => false,
+      'error' => 'merchant_id parameter is required'
+    )));
+  }
+
+  // Verify staff authorization
+  $staffRecord = validateMerchantStaff($_SESSION['user']['id'], $merchantId);
+  if ((!$staffRecord) && (!$app->user->is_admin)) {
+    http_response_code(403);
+    exit(json_encode(array(
+      'success' => false,
+      'error' => 'Unauthorized: No active staff record for this merchant'
+    )));
+  }
+
+  // 🌟 KEY: Get all SCHEDULED_PENDING orders for this merchant
+  // These are orders placed when merchant was offline
+  $scheduledOrders = Order::getOrdersByMerchantId(
+    $merchantId, 
+    'SCHEDULED_PENDING',    // Scheduled state
+    50,                      // Limit
+    0,                       // Offset
+    true,                    // Include HTML rendering
+    'components/cards/scheduled_order_card.php'  // Card template
+  );
+
+  http_response_code(200);
+  exit(json_encode(array(
+    'success' => true,
+    'orders' => $scheduledOrders,
+    'count' => count($scheduledOrders),
+    'message' => 'Scheduled orders ready for acceptance'
+  )));
+}
+
+/**
+ * 🌟 NEW: Get customer's scheduled orders
+ * Used by customer-facing scheduled orders page for AJAX polling
+ */
+function handle_get_customer_scheduled_orders($request)
+{
+  $app = App::getInstance('neighborhub');
+  $app->includeModel('order');
+  $app->includeModel('customer');
+
+  // Get customer from current session
+  $userId = $app->user->id ?? null;
+  if (!$userId) {
+    http_response_code(401);
+    exit(json_encode(array(
+      'success' => false,
+      'error' => 'User must be logged in'
+    )));
+  }
+
+  $customer = Customer::getCustomerByUserId($userId);
+  if (!$customer) {
+    http_response_code(401);
+    exit(json_encode(array(
+      'success' => false,
+      'error' => 'Customer not found'
+    )));
+  }
+
+  $customerId = $customer->id ?? null;
+  if (!$customerId) {
+    http_response_code(401);
+    exit(json_encode(array(
+      'success' => false,
+      'error' => 'Customer ID invalid'
+    )));
+  }
+
+  try {
+    // Get all scheduled orders for this customer
+    $pdo = $app->getDatabase();
+    $stmt = $pdo->prepare('
+      SELECT 
+        o.id,
+        o.order_number,
+        o.customer_id,
+        o.merchant_id,
+        o.total_amount,
+        o.subtotal_amount,
+        o.delivery_fee,
+        o.processing_fee,
+        o.scheduled_for,
+        o.scheduled_status,
+        o.scheduled_reason,
+        o.created_at,
+        o.delivery_address,
+        m.name as merchant_name,
+        c.name as customer_name
+      FROM neighborhub_orders o
+      LEFT JOIN neighborhub_merchants m ON o.merchant_id = m.id
+      LEFT JOIN neighborhub_customers c ON o.customer_id = c.id
+      WHERE o.customer_id = ? 
+        AND o.scheduled_status = ?
+      ORDER BY o.created_at DESC
+      LIMIT 50
+    ');
+    $stmt->execute([$customerId, 'active']);
+    $orders = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+    // Fetch items for each order
+    foreach ($orders as &$order) {
+      $itemStmt = $pdo->prepare('
+        SELECT 
+          id, product_id, product_name, quantity, 
+          price_at_order, meta, category_name, category_status
+        FROM neighborhub_order_items
+        WHERE order_id = ?
+      ');
+      $itemStmt->execute([$order['id']]);
+      $order['items'] = $itemStmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    http_response_code(200);
+    exit(json_encode(array(
+      'success' => true,
+      'data' => $orders,
+      'count' => count($orders)
+    )));
+  } catch (Exception $e) {
+    error_log('handle_get_customer_scheduled_orders error: ' . $e->getMessage());
+    http_response_code(500);
+    exit(json_encode(array(
+      'success' => false,
+      'error' => 'Failed to retrieve scheduled orders'
+    )));
+  }
+}
+
+/**
+ * 🌟 NEW: Get status updates for scheduled orders (polling endpoint)
+ * Lightweight endpoint that only returns status changes without full order details
+ */
+function handle_get_scheduled_orders_status($request)
+{
+  $app = App::getInstance('neighborhub');
+  $app->includeModel('order');
+
+  $customerId = isset($_SESSION['customer_id']) ? intval($_SESSION['customer_id']) : null;
+  $orderIds = isset($request['order_ids']) ? (array)$request['order_ids'] : [];
+
+  if (!$customerId || empty($orderIds)) {
+    http_response_code(400);
+    exit(json_encode(array(
+      'success' => false,
+      'error' => 'Invalid request parameters'
+    )));
+  }
+
+  try {
+    // Convert order IDs to integers for safety
+    $orderIds = array_map('intval', $orderIds);
+    $placeholders = implode(',', array_fill(0, count($orderIds), '?'));
+
+    $pdo = $app->getDatabase();
+    $stmt = $pdo->prepare("
+      SELECT 
+        id,
+        order_number,
+        scheduled_status,
+        scheduled_for,
+        updated_at
+      FROM neighborhub_orders
+      WHERE customer_id = ? 
+        AND id IN ($placeholders)
+        AND order_status = ?
+    ");
+
+    $params = array_merge([$customerId], $orderIds, ['SCHEDULED_PENDING']);
+    $stmt->execute($params);
+    $orders = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+    http_response_code(200);
+    exit(json_encode(array(
+      'success' => true,
+      'data' => $orders,
+      'count' => count($orders)
+    )));
+  } catch (Exception $e) {
+    error_log('handle_get_scheduled_orders_status error: ' . $e->getMessage());
+    http_response_code(500);
+    exit(json_encode(array(
+      'success' => false,
+      'error' => 'Failed to retrieve order status'
+    )));
+  }
 }
 
 function handle_update_product_availability($request)
@@ -3104,7 +3767,7 @@ function get_admin_live_tracking_metrics()
     $ordersStmt = $db->query(
       "SELECT id, order_number, merchant_id, courier_id, state, pickup_address, delivery_address 
              FROM neighborhub_orders 
-             WHERE state IN ('READY_FOR_PICKUP', 'IN_TRANSIT')"
+             WHERE state IN ('READY_FOR_PICKUP', 'IN_TRANSIT') AND delivery_requested = 1"
     );
     $orders = $ordersStmt->fetchAll(PDO::FETCH_ASSOC);
 
@@ -4306,6 +4969,12 @@ function handle_mark_ready_for_pickup($request)
     )));
   }
 
+  if (getenv('HOLODECK_INSTANCE') === '1' && empty($order['delivery_requested'])
+      && empty($order['sandbox_mode']) && $merchant && empty($merchant->stripe_api_key)) {
+    error_log('Holodeck blocked merchant settlement before marking an order ready.');
+    send_json_response(['success' => false, 'error' => 'Holodeck cannot settle funds.'], 409);
+  }
+
   $result = Order::setReadyForPickup($orderId);
   $order = Order::getOrderById($orderId);
   
@@ -4364,6 +5033,10 @@ function handle_mark_ready_for_pickup($request)
     */
 
       if (!$order['sandbox_mode'] && round($finalMerchantPayout, 2) != 0.0) {
+        if (getenv('HOLODECK_INSTANCE') === '1') {
+          error_log('Holodeck blocked Vault settlement after marking an order ready.');
+          send_json_response(['success' => false, 'error' => 'Order was marked ready, but Holodeck blocked merchant settlement.'], 500);
+        }
         // Transfer merchant's final home-take share to their linked user wallet account
         try {
           Vault::transfer(1, $merchant->user_id, round($finalMerchantPayout, 2), "Merchant Net Share Distribution for Order #{$order['id']} (App Fee Deducted)");
@@ -4422,6 +5095,14 @@ function handle_cancel_order($request)
     )));
   }
 
+  $manualPayment = ($order['order_type'] ?? '') === 'WALK_IN' && empty($order['sandbox_mode']);
+  if ($manualPayment && ($request['manual_refund_acknowledged'] ?? null) !== true) {
+    send_json_response([
+      'success' => false,
+      'error' => 'Any cash or external-terminal refund must be handled manually before cancelling this order.',
+    ], 409);
+  }
+
   // Strictly enforce that refunds/cancellations only happen BEFORE merchant acceptance
   if ($order['state'] !== 'PENDING' && $order['state'] !== 'PENDING_CONFIRMATION') {
     http_response_code(400);
@@ -4468,7 +5149,9 @@ function handle_cancel_order($request)
   exit(json_encode(array(
     'success' => true,
     'order_id' => $orderId,
-    'message' => 'Order cancelled successfully'
+    'message' => $manualPayment
+      ? 'Order cancelled. Any refund must be handled manually.'
+      : (!empty($order['sandbox_mode']) ? 'Sandbox order cancelled; no payment was collected.' : 'Order cancelled successfully')
   )));
 }
 
@@ -4830,5 +5513,54 @@ function ensure_merchant_access(int $user_id, int $merchant_id, array $allowed_r
       'success' => false,
       'message' => 'Internal server gatekeeper error occurred.'
     ], 500);
+  }
+}
+
+/**
+ * Handle WebSocket broadcast trigger (Phase 4)
+ * This endpoint receives notification broadcast requests and can forward to WebSocket server
+ */
+function handle_websocket_broadcast(array $request): void
+{
+  // This is called by NotificationService when a notification is created
+  // Currently a placeholder - WebSocket server implementation is optional/future phase
+  
+  $notificationId = filter_var($request['notification_id'] ?? null, FILTER_VALIDATE_INT);
+  $recipientId = filter_var($request['recipient_id'] ?? null, FILTER_VALIDATE_INT);
+  $type = $request['type'] ?? 'notification';
+  
+  if ($notificationId === false || $recipientId === false) {
+    send_json_response(['success' => false, 'error' => 'Invalid notification or recipient ID'], 400);
+  }
+  
+  // Try to broadcast to WebSocket server if running
+  try {
+    if (@fsockopen('localhost', 8080, $errno, $errstr, 1)) {
+      // Server is running, relay the broadcast
+      $ch = curl_init('http://localhost:8080/broadcast');
+      curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+      curl_setopt($ch, CURLOPT_POST, true);
+      curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode([
+        'type' => 'broadcast_notification',
+        'notification_id' => $notificationId,
+        'recipient_id' => $recipientId,
+        'notification_type' => $type,
+        'timestamp' => date('Y-m-d H:i:s')
+      ]));
+      curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
+      curl_setopt($ch, CURLOPT_TIMEOUT, 1);
+      curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 1);
+      @curl_exec($ch);
+      @curl_close($ch);
+      
+      send_json_response(['success' => true, 'message' => 'Broadcast sent']);
+    } else {
+      // Server not running - polling will work fine
+      send_json_response(['success' => true, 'message' => 'WebSocket server not running (polling available)']);
+    }
+  } catch (Exception $e) {
+    // Log but don't fail - polling is fallback
+    error_log("WebSocket broadcast error (OK - polling fallback): " . $e->getMessage());
+    send_json_response(['success' => true, 'message' => 'Polling mode active']);
   }
 }

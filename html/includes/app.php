@@ -581,10 +581,20 @@ class App
   private function _connect_mysql()
   {
     $db_type = (isset($this->app_info['db_type'])) ? $this->app_info['db_type'] : 'mysql';
+    $holodeckMode = getenv('HOLODECK_INSTANCE');
+    if ($holodeckMode !== false && $holodeckMode !== '1') {
+      throw new RuntimeException('Invalid Holodeck instance configuration.');
+    }
+    if ($holodeckMode === '1' && $db_type !== 'mysql') {
+      throw new RuntimeException('Holodeck requires its isolated MySQL database.');
+    }
 
     switch ($db_type) {
       case 'mysql':
-        if (is_production()) {
+        if ($holodeckMode === '1') {
+          require_once __DIR__ . '/classes/HolodeckDatabase.class.php';
+          $this->db = HolodeckDatabase::connect();
+        } elseif (is_production()) {
           // 🌐 PRODUCTION VIA GOOGLE CLOUD RUN TO COMPUTE ENGINE VM (TCP HOST)
           // PRODUCTION: Cloud Run Environment Variables pointing to your VM Internal IP
           $dsn  = "mysql:host=" . getenv('DB_HOST') . ";port=3306;dbname=" . getenv('DB_NAME') . ";charset=utf8mb4";
@@ -597,7 +607,9 @@ class App
           $pass = "H7_lsfodOEep043L";
         }
 
-        $this->db = new PDO($dsn, $user, $pass);
+        if ($holodeckMode !== '1') {
+          $this->db = new PDO($dsn, $user, $pass);
+        }
         $this->db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
         $this->db->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
         $this->db->setAttribute(PDO::ATTR_EMULATE_PREPARES, false);

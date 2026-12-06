@@ -727,6 +727,20 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
   </aside>
 
   <section class="pos-catalog-panel">
+    <div id="walk-in-checkout"
+      data-merchant-id="<?= $merchantId ?>"
+      data-user-id="<?= (int) ($_SESSION['user']['id'] ?? 0) ?>"
+      class="card-panel">
+      <h5>Walk-in payment</h5>
+      <p>Prepare a verified total before collecting cash or using a separate card terminal. Optional tips are included; no Stripe processing fee is added.</p>
+      <div id="walk-in-status" role="status" aria-live="polite"></div>
+      <div style="display:flex; flex-wrap:wrap; gap:.5rem;">
+        <button type="button" class="btn teal" id="walk-in-cash">Prepare cash</button>
+        <button type="button" class="btn teal" id="walk-in-card">Prepare external card</button>
+        <button type="button" class="btn orange darken-3" id="walk-in-confirm" hidden>Confirm payment and record order</button>
+        <button type="button" class="btn-flat" id="walk-in-discard" hidden>Discard unpaid quote</button>
+      </div>
+    </div>
     <div class="pos-catalog-search-bar">
       <div class="pos-search-input-wrap">
         <i class="fas fa-search"></i>
@@ -950,3 +964,4 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
     });
   });
 </script>
+<script src="/apps/neighborhub/js/walkInCheckout.js"></script>

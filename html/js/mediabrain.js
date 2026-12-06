@@ -348,6 +348,10 @@ mb.ajax = function (options, callback) {
     },
     statusCode: {
       401: function () {
+        // Already on the login page: redirecting again nests `return` endlessly
+        if (new URLSearchParams(window.location.search).get("p") === "login") {
+          return;
+        }
         window.location.href =
           "/?p=login&return=" +
           encodeURIComponent(window.location.pathname + window.location.search);

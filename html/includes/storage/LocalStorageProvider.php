@@ -9,6 +9,14 @@ class LocalStorageProvider implements StorageProviderInterface {
     private $basePath;
     
     public function __construct($config = []) {
+        if (getenv('HOLODECK_INSTANCE') === '1') {
+            require_once __DIR__ . '/../classes/HolodeckStorage.class.php';
+            $root = HolodeckStorage::root();
+            if (isset($config['base_path']) && $config['base_path'] !== $root) {
+                throw new RuntimeException('Holodeck cannot use a different local storage directory.');
+            }
+            $config['base_path'] = $root;
+        }
         $this->config = array_merge([
             'base_path' => '/var/www/storage/data',
             'public_url_base' => '/api/file.php?f=',
@@ -192,6 +200,9 @@ class LocalStorageProvider implements StorageProviderInterface {
     }
     
     private function getFullPath($path) {
+        if (getenv('HOLODECK_INSTANCE') === '1') {
+            return HolodeckStorage::path($path);
+        }
         return $this->basePath . '/' . ltrim($path, '/');
     }
     

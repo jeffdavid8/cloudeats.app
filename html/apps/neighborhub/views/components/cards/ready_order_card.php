@@ -17,6 +17,9 @@ if (!defined('MB_RUNNING')) exit;
       <?php if (!empty($order['sandbox_mode'])): ?>
         <span class="nh-badge" style="background: #ef6c00; color: #fff;">SANDBOX — NO PAYMENT COLLECTED</span>
       <?php endif; ?>
+      <?php if (in_array($order['payment_method'] ?? '', ['CASH', 'EXTERNAL_CARD'], true)): ?>
+        <span class="nh-badge">WALK-IN — <?= htmlspecialchars(str_replace('_', ' ', $order['payment_method'])) ?></span>
+      <?php endif; ?>
       <h4 style="margin: 0; margin-bottom: 0.5rem;"><?= ($order['delivery_requested']) ? 'Delivery' : 'Pickup' ?></h4>
     </div>
   </div>
@@ -46,6 +49,10 @@ if (!defined('MB_RUNNING')) exit;
     <?php if ($order['delivery_requested']): ?>
       <button type="button" class="nh-btn" disabled style="flex: 1;">
         Awaiting Courier
+      </button>
+    <?php elseif (in_array($order['payment_method'] ?? '', ['CASH', 'EXTERNAL_CARD'], true)): ?>
+      <button type="button" class="nh-btn" onclick="completeWalkIn(<?php echo intval($order['id']); ?>, <?php echo intval($order['merchant_id']); ?>)" style="flex: 1;">
+        Handed to Customer
       </button>
     <?php else: ?>
       <button type="button" class="nh-btn" onclick="itemPickedUp(<?php echo intval($order['id']); ?>)" style="flex: 1;">

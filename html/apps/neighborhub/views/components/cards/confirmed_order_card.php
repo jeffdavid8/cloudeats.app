@@ -14,6 +14,9 @@ if (!defined('MB_RUNNING')) exit;
       <?php if (!empty($order['sandbox_mode'])): ?>
         <span class="nh-badge" style="background: #ef6c00; color: #fff;">SANDBOX — NO PAYMENT COLLECTED</span>
       <?php endif; ?>
+      <?php if (in_array($order['payment_method'] ?? '', ['CASH', 'EXTERNAL_CARD'], true)): ?>
+        <span class="nh-badge">WALK-IN — <?= htmlspecialchars(str_replace('_', ' ', $order['payment_method'])) ?></span>
+      <?php endif; ?>
       <span class="nh-badge badge-<?php echo strtolower($order['state']); ?> right">
         <?php echo htmlspecialchars(str_replace('_', ' ', $order['state'])); ?>
       </span>

@@ -1,0 +1,9 @@
+{
+  "scenario": "walk-in-cash",
+  "version": 1,
+  "merchant_name": "Holodeck Cafe",
+  "product_name": "Simulated Sandwich",
+  "product_price": "10.00",
+  "menu_name": "Simulation Menu",
+  "category_name": "Simulation Items"
+}

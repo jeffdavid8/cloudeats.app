@@ -4,12 +4,13 @@ use PHPUnit\Framework\TestCase;
 
 final class NeighborhubMerchantCheckoutTest extends TestCase
 {
-    private function runWorker(string $worker, string $mode = ''): array
+    private function runWorker(string $worker, string $mode = '', array $arguments = []): array
     {
         $command = [PHP_BINARY, '-d', 'short_open_tag=1', __DIR__ . '/../fixtures/' . $worker];
         if ($mode !== '') {
             $command[] = $mode;
         }
+        array_push($command, ...$arguments);
 
         $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
         self::assertIsResource($process);
@@ -64,6 +65,16 @@ final class NeighborhubMerchantCheckoutTest extends TestCase
         self::assertStringContainsString('no longer available', json_decode($unavailableBody, true, 512, JSON_THROW_ON_ERROR)['error']);
     }
 
+    public function testGuestDeliveryRequestReturnsAnAuthenticationError(): void
+    {
+        [$body, $state] = $this->runWorker('neighborhub-merchant-checkout-worker.php', 'guest-delivery');
+        self::assertSame(401, json_decode($state, true, 512, JSON_THROW_ON_ERROR)['status']);
+        self::assertSame(
+            ['success' => false, 'error' => 'Authentication required'],
+            json_decode($body, true, 512, JSON_THROW_ON_ERROR)
+        );
+    }
+
     public function testSuccessfulCheckoutCompletionPersistsPendingOrder(): void
     {
         [$output] = $this->runWorker('neighborhub-merchant-checkout-completion-worker.php');
@@ -74,6 +85,61 @@ final class NeighborhubMerchantCheckoutTest extends TestCase
         self::assertSame(55, $result['order_id']);
         self::assertSame(10, $result['create_args'][1]);
         self::assertEquals(20, $result['create_args'][3]);
+        self::assertSame('PENDING_CONFIRMATION', $result['create_args'][14]);
+        self::assertTrue($result['create_args'][17]);
+    }
+
+    public function testSandboxManualDeliveryCheckoutKeepsServerPricesAndDeliveryDetails(): void
+    {
+        [$body, $state] = $this->runWorker('neighborhub-merchant-checkout-worker.php', 'manual-delivery');
+        $response = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
+        $state = json_decode($state, true, 512, JSON_THROW_ON_ERROR);
+
+        self::assertSame(200, $state['status']);
+        self::assertTrue($response['success']);
+        self::assertStringContainsString('action=checkout_success', $response['checkout_url']);
+        $orders = array_values(array_filter($state['session'], 'is_array'));
+        self::assertCount(1, $orders);
+        $order = $orders[0];
+        self::assertTrue($order['sandbox_mode']);
+        self::assertSame(1, $order['delivery_requested']);
+        self::assertSame('123 Synthetic Street', $order['delivery_location']['address']);
+        self::assertSame('Ring bell', $order['delivery_location']['notes']);
+        self::assertEquals(3.50, $order['delivery_fee']);
+        self::assertEquals(20.00, $order['subtotal_amount']);
+        self::assertEquals(1.65, $order['sales_tax']);
+        self::assertEquals(10.00, $order['merchant_package'][0]['price_at_order']);
+        self::assertSame(2, $order['merchant_package'][0]['quantity']);
+        self::assertEquals(
+            round($order['subtotal_amount'] + $order['sales_tax'] + $order['delivery_fee']
+                + $order['processing_fee'] + $order['tips'], 2),
+            $order['total_amount']
+        );
+    }
+
+    public function testSandboxDeliveryCompletionPassesDeliveryDataToOrderCreation(): void
+    {
+        [$checkoutBody, $state] = $this->runWorker('neighborhub-merchant-checkout-worker.php', 'manual-delivery');
+        self::assertTrue(json_decode($checkoutBody, true, 512, JSON_THROW_ON_ERROR)['success']);
+        $session = json_decode($state, true, 512, JSON_THROW_ON_ERROR)['session'];
+        $pendingOrders = array_values(array_filter($session, 'is_array'));
+        self::assertCount(1, $pendingOrders);
+        $pendingOrder = $pendingOrders[0];
+        [$output] = $this->runWorker(
+            'neighborhub-merchant-checkout-completion-worker.php',
+            'manual-delivery',
+            [base64_encode(json_encode($pendingOrder, JSON_THROW_ON_ERROR))]
+        );
+        $result = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+
+        self::assertTrue($result['context']['checkout_order_saved']);
+        self::assertSame('success', $result['notifications'][0]['type']);
+        self::assertStringContainsString('No payment was collected', $result['notifications'][0]['message']);
+        self::assertSame(1, $result['create_args'][6]);
+        self::assertEquals(3.50, $result['create_args'][7]);
+        self::assertEquals($pendingOrder['total_amount'], $result['create_args'][10]);
+        self::assertSame('123 Synthetic Street', $result['create_args'][12]);
+        self::assertSame('Ring bell', $result['create_args'][13]);
         self::assertSame('PENDING_CONFIRMATION', $result['create_args'][14]);
         self::assertTrue($result['create_args'][17]);
     }

@@ -114,6 +114,16 @@ if (!isset($storeHours['weekly']) || !is_array($storeHours['weekly'])) {
   <!-- 1. SETTINGS TAB (Populated from DB) -->
   <div id="settings-tab" class="tab-content active">
     <form id="settings-form">
+
+      <h1>Data</h1>
+      <a href="/?app=neighborhub&p=reports&view=merchant&merchant_id=12" class="btn waves-effect waves-light teal">
+        <i class="material-icons left">file_download</i> Reports &amp; Exports
+      </a>
+      <a href="/?app=neighborhub&p=reports&view=merchant&merchant_id=12" class="btn disabled waves-effect waves-light teal">
+        <i class="material-icons left">file_upload</i> Upload Data
+      </a>
+
+      <h1>Store Settings</h1>
       <?php
       $imagePicker = ['id' => 'merchant-profile-image', 'label' => 'Store profile image', 'fallback_label' => 'Keep current profile image', 'fallback_url' => $merchant['image_url'] ?? '', 'gallery' => $merchantGallery];
       include __DIR__ . '/../../components/merchant_image_picker.php';
@@ -256,9 +266,11 @@ if (!isset($storeHours['weekly']) || !is_array($storeHours['weekly'])) {
         <label for="storefront-theme">Theme</label>
         <select id="storefront-theme">
           <option value="default">Default</option>
-          <option value="pizza-king">Pizza King</option>
+          <option value="pizza-king">Nova One</option>
           <option value="bakery">Bakery</option>
           <option value="diner">Diner</option>
+          <option value="star-trek">Nebula UI</option>
+          <option value="titan-ds">Titan DS</option>
         </select>
       </div>
       <div class="form-group">
@@ -398,15 +410,17 @@ if (!isset($storeHours['weekly']) || !is_array($storeHours['weekly'])) {
         status.textContent = message;
         status.className = error ? 'red-text' : 'green-text';
       },
-      onUpload: function(image, picker) { picker.addImage(image); }
+      onUpload: function(image, picker) {
+        picker.addImage(image);
+      }
     });
     var instances = M.Tabs.init(document.querySelectorAll('.tabs'), {
       swipeable: false
     });
 
     document.getElementById('storefront-preview').addEventListener('click', function() {
-      const previewUrl = window.location.origin + '/?app=neighborhub&view=customer&p=merchant_products&merchant_id='
-        + encodeURIComponent(merchantId) + '&preview=1';
+      const previewUrl = window.location.origin + '/?app=neighborhub&view=customer&p=merchant_products&merchant_id=' +
+        encodeURIComponent(merchantId) + '&preview=1';
       window.open(previewUrl, '_blank', 'noopener');
     });
 
@@ -426,7 +440,10 @@ if (!isset($storeHours['weekly']) || !is_array($storeHours['weekly'])) {
         renderStorefrontConfiguration();
       },
       error: function(err) {
-        M.toast({html: err.message || 'Unable to load storefront configuration.', classes: 'red'});
+        M.toast({
+          html: err.message || 'Unable to load storefront configuration.',
+          classes: 'red'
+        });
       }
     });
   }
@@ -459,26 +476,38 @@ if (!isset($storeHours['weekly']) || !is_array($storeHours['weekly'])) {
       const content = block.content || {};
       if (block.type === 'announcement' || block.type === 'image_text') {
         fields.appendChild(storefrontTextInput('Title', content.title || '', function(value) {
-          block.content = Object.assign({}, block.content, {title: value});
+          block.content = Object.assign({}, block.content, {
+            title: value
+          });
         }));
         fields.appendChild(storefrontTextInput('Text', content.text || '', function(value) {
-          block.content = Object.assign({}, block.content, {text: value});
+          block.content = Object.assign({}, block.content, {
+            text: value
+          });
         }));
         if (block.type === 'image_text') {
           fields.appendChild(storefrontTextInput('Gallery image ID', content.image_id || '', function(value) {
-            block.content = Object.assign({}, block.content, {image_id: value ? Number(value) : null});
+            block.content = Object.assign({}, block.content, {
+              image_id: value ? Number(value) : null
+            });
           }));
         }
       } else if (block.type === 'call_to_action') {
         fields.appendChild(storefrontTextInput('Label', content.label || '', function(value) {
-          block.content = Object.assign({}, block.content, {label: value});
+          block.content = Object.assign({}, block.content, {
+            label: value
+          });
         }));
         fields.appendChild(storefrontTextInput('Link', content.url || '', function(value) {
-          block.content = Object.assign({}, block.content, {url: value});
+          block.content = Object.assign({}, block.content, {
+            url: value
+          });
         }));
       } else if (block.type === 'featured_product') {
         fields.appendChild(storefrontTextInput('Product ID', content.product_id || '', function(value) {
-          block.content = Object.assign({}, block.content, {product_id: value ? Number(value) : null});
+          block.content = Object.assign({}, block.content, {
+            product_id: value ? Number(value) : null
+          });
         }));
       }
       const remove = document.createElement('button');
@@ -502,7 +531,9 @@ if (!isset($storeHours['weekly']) || !is_array($storeHours['weekly'])) {
     const input = document.createElement('input');
     input.type = labelText === 'Text' ? 'text' : 'text';
     input.value = value;
-    input.addEventListener('input', function() { onChange(input.value); });
+    input.addEventListener('input', function() {
+      onChange(input.value);
+    });
     wrapper.append(label, input);
     return wrapper;
   }
@@ -527,7 +558,10 @@ if (!isset($storeHours['weekly']) || !is_array($storeHours['weekly'])) {
     const type = document.getElementById('storefront-block-type').value;
     storefrontConfiguration = storefrontConfiguration || {};
     storefrontConfiguration.blocks = storefrontConfiguration.blocks || [];
-    storefrontConfiguration.blocks.push({type: type, content: {}});
+    storefrontConfiguration.blocks.push({
+      type: type,
+      content: {}
+    });
     renderStorefrontBlocks();
   });
 
@@ -543,13 +577,21 @@ if (!isset($storeHours['weekly']) || !is_array($storeHours['weekly'])) {
     mb.ajax({
       url: '?api=neighborhub&action=revert_merchant_storefront',
       method: 'POST',
-      data: JSON.stringify({merchant_id: merchantId}),
+      data: JSON.stringify({
+        merchant_id: merchantId
+      }),
       success: function(res) {
-        M.toast({html: res.message || 'Draft reverted.', classes: 'green'});
+        M.toast({
+          html: res.message || 'Draft reverted.',
+          classes: 'green'
+        });
         loadStorefrontConfiguration();
       },
       error: function(err) {
-        M.toast({html: err.message || 'Unable to revert draft.', classes: 'red'});
+        M.toast({
+          html: err.message || 'Unable to revert draft.',
+          classes: 'red'
+        });
       }
     });
   });
@@ -559,27 +601,44 @@ if (!isset($storeHours['weekly']) || !is_array($storeHours['weekly'])) {
     mb.ajax({
       url: '?api=neighborhub&action=save_merchant_storefront_draft',
       method: 'POST',
-      data: JSON.stringify({merchant_id: merchantId, configuration: config}),
+      data: JSON.stringify({
+        merchant_id: merchantId,
+        configuration: config
+      }),
       success: function(res) {
         storefrontConfiguration = res.configuration || config;
         if (!publish) {
-          M.toast({html: res.message || 'Storefront draft saved.', classes: 'green'});
+          M.toast({
+            html: res.message || 'Storefront draft saved.',
+            classes: 'green'
+          });
           return;
         }
         mb.ajax({
           url: '?api=neighborhub&action=publish_merchant_storefront',
           method: 'POST',
-          data: JSON.stringify({merchant_id: merchantId}),
+          data: JSON.stringify({
+            merchant_id: merchantId
+          }),
           success: function(publishResponse) {
-            M.toast({html: publishResponse.message || 'Storefront published.', classes: 'green'});
+            M.toast({
+              html: publishResponse.message || 'Storefront published.',
+              classes: 'green'
+            });
           },
           error: function(err) {
-            M.toast({html: err.message || 'Unable to publish storefront.', classes: 'red'});
+            M.toast({
+              html: err.message || 'Unable to publish storefront.',
+              classes: 'red'
+            });
           }
         });
       },
       error: function(err) {
-        M.toast({html: err.message || 'Unable to save storefront draft.', classes: 'red'});
+        M.toast({
+          html: err.message || 'Unable to save storefront draft.',
+          classes: 'red'
+        });
       }
     });
   }
@@ -596,7 +655,10 @@ if (!isset($storeHours['weekly']) || !is_array($storeHours['weekly'])) {
     try {
       storeHours = JSON.parse(document.getElementById('store_hours').value);
     } catch (error) {
-      M.toast({html: 'Store hours must be valid JSON.', classes: 'red'});
+      M.toast({
+        html: 'Store hours must be valid JSON.',
+        classes: 'red'
+      });
       return;
     }
     const profileSelect = document.getElementById('merchant-profile-image');

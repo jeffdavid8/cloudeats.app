@@ -42,7 +42,7 @@ theme override.
 Promotional blocks are rendered server-side by
 `components/promotional_blocks.php` using the validated published
 configuration.
-The `pizza-king`, `bakery`, and `diner` themes are now selectable shared-theme
+The `pizza-king`, `bakery`, `diner`, `star-trek`, and `titan-ds` themes are selectable shared-theme
 wrappers around the default components, allowing merchants to use distinct
 visual presets without duplicating catalog behavior.
 Shared themes define separate day and night palettes. The configured
@@ -54,6 +54,13 @@ When a merchant has a legacy `merchant_*` storefront override, the `default`
 theme continues to render that override for compatibility. Selecting a named
 shared theme such as `bakery`, `diner`, or `pizza-king` routes the storefront
 through the shared theme renderer instead.
+Nova One retains the stored `pizza-king` identifier for compatibility.
+The Nebula UI theme (stored as `star-trek` for compatibility) uses LCARS-inspired colors and shapes with the same shared
+ordering components. Theme changes appear in the preview after saving the draft;
+publishing makes them visible to customers. It does not automatically play audio.
+See [LCARS sounds](LCARS%20sounds.md) for existing sound files and usage.
+Titan DS offers a separate starship-display-inspired palette and panel styling
+using the same shared catalog, image slots, and draft/publish workflow.
 Theme assets use the active merchant's configured image rather than
 merchant-specific hardcoded URLs.
 The shared hero renders the saved centered, full, split, or minimal layout on both

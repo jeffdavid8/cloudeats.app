@@ -43,9 +43,9 @@
         cache: false,
         timeout: 10000,
         success: function (response) {
-          const value = response && response.operational_status;
+          const value = response && response.data;
           if (!response || !response.success || String(response.merchant_id) !== element.dataset.merchantId
-              || !value || !["open", "closed"].includes(value.status)
+              || !value.status || !["open", "closed"].includes(value.status)
               || typeof value.label !== "string" || typeof value.message !== "string"
               || !["", "opening-soon", "closing-soon"].includes(value.urgency)) {
             console.error("Invalid merchant status response");
