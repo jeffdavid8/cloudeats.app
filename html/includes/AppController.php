@@ -196,7 +196,7 @@ class AppController
         //$site_meta = array_merge($site_meta, $app_meta);
         $app_meta = $this->app->get('meta', $site_meta);
 
-        
+
         $this->app->set('meta', $app_meta);
         // Render the complete page
         $this->app->render('components/head.php', array('meta' => $app_meta));
@@ -232,23 +232,32 @@ class AppController
         }
 
         render('components/session_notifications.php');
-        
-        // Render the app content
-        app_invoke($this->appName, 'render_body', $this->app);
 
-        $this->app->render('components/footer.php');
 
-        if ($_SERVER['HTTP_HOST'] == config('domain')) {
-            $this->app->render('components/google_analytics.php');
-        }
+        if ((empty(get_var('app'))) && (!empty(get_var('p')))) {
 
-        $this->app->render('components/runtime-errors.php');
-        ?>
+            mb_require('includes/PageController.php');
+            $pageController = new PageController(get_var('p'));
+            $pageController->handleRequest();
+            
+        } else {
+            // Render the app content
+            app_invoke($this->appName, 'render_body', $this->app);
 
-        </body>
+            $this->app->render('components/footer.php');
 
-        </html>
+            if ($_SERVER['HTTP_HOST'] == config('domain')) {
+                $this->app->render('components/google_analytics.php');
+            }
+
+            $this->app->render('components/runtime-errors.php');
+            ?>
+
+            </body>
+
+            </html>
 <?php
+        }
     }
 
     private function render404()

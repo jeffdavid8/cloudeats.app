@@ -23,9 +23,9 @@ $(document).ready(function () {
       );
     }
   });
-});
 
-storage_init();
+  storage_init();
+});
 
 /*
  * Initialize mediabrain responders on page load

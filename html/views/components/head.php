@@ -118,6 +118,13 @@ if (!empty($share_image_name)) {
       dialogs: [],
       isDevelopment: <?= json_encode(is_development()); ?>,
       isProduction: <?= json_encode(is_production()); ?>,
+      // Stub functions that will be properly defined in mediabrain.js
+      log: function(message) { if (this.isDevelopment) console.log('[MB]', message); },
+      post: function(url, data, callback, type) { return this.ajax({ url: url, type: 'POST', data: data, success: callback, dataType: type }); },
+      ajax: function(options, callback) { 
+        return $.ajax(options).done(function(data) { if (callback) callback(data); });
+      },
+      storage: {}
     };
     // Initialize CSRF token from meta tag 
     (function() {

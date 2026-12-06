@@ -104,9 +104,9 @@ class PageController
         $page_title = get_var('page_title', ucwords(str_replace('-', ' ', $this->page)));
 
         $site_meta = array(
-            'title' => (!empty($page_title)) ? $page_title : $app->config['site_title'],
+            'title' => (!empty($page_title)) ? $page_title : $this->app->config['site_title'],
             'site_name' => $this->app->config['site_name'],
-            'description' => (!empty($app_meta['description'])) ? $app_meta['description'] : $app->config['site_description'],
+            'description' => (!empty($app_meta['description'])) ? $app_meta['description'] : $this->app->config['site_description'],
             'url' => $this->app->config['base_url'],
             'type' => 'website',
             'image' => $this->app->config['site_logo_url'],
