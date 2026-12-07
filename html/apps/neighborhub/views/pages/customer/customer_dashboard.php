@@ -337,6 +337,7 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
       dataType: 'json',
       success: function(response) {
         if (response.success && response.order) {
+          console.log(response);
           displayOrderDetail(response);
           if (typeof loading === 'function') loading(0);
           document.getElementById('order-detail-modal').style.display = 'flex';

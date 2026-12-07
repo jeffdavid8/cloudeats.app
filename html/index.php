@@ -106,6 +106,7 @@ if (!empty($api_app)) {
 
 // Handle app requests - authentication check happens in AppController
 mb_require('includes/AppController.php');
+
 try {
     $appController = new AppController(get_var('app', 'neighborhub'));
     $appController->handleRequest();

@@ -50,7 +50,7 @@ $menu_items = [
         'title' => 'Storefront'
     ],
     [
-        'href' => '/?view=merchant&p=storefront_editor&merchant_id=' . $merchant->id,
+        'href' => '/?app=neighborhub&view=merchant&p=storefront_editor&merchant_id=' . $merchant->id,
         'icon' => 'fas fa-edit',
         'title' => 'Storefront Editor'
     ],

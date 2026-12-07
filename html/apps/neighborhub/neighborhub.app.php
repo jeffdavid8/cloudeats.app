@@ -474,7 +474,7 @@ function neighborhub_render_body(&$app)
 
           if ($customerId) {
             try {
-              $pdo = $app->getDatabase();
+              $pdo = $app->db;
               $stmt = $pdo->prepare('
                 SELECT 
                   o.id,
@@ -533,6 +533,11 @@ function neighborhub_render_body(&$app)
           $templatePath = $customerDir . 'customer_settings.php';
           break;
 
+        case 'notifications_center':
+          $customerDir = '';
+          $templatePath = 'notifications_center.php';
+          break;
+
         default:
           $templatePath = $customerDir . $currentPage . '.php';
           break;
@@ -546,9 +551,6 @@ function neighborhub_render_body(&$app)
           $templatePath = 'public.splash.php';
           break;
 
-        case 'notifications_center':
-          $customerDir = '';
-          $templatePath = 'notifications_center.php';
 
         default:
           break;
@@ -574,7 +576,7 @@ function neighborhub_render_body(&$app)
       }
     }
   }
-  
+
   if ($templatePath === null && file_exists($app->app_dir . '/views/pages/' . $currentPage . '.php')) {
     $app->render('pages/' . $currentPage . '.php', $vars);
   } elseif ($templatePath === null && !file_exists($app->app_dir . '/views/pages/' . $currentPage . '.php')) {
@@ -694,10 +696,10 @@ function neighborhub_init_admin_context(&$app)
         $pendingOrders = Order::getOrdersByMerchantId($merchantId, 'PENDING_CONFIRMATION', 50, 0, true, 'components/cards/pending_order_card.php');
         $confirmedOrders = Order::getOrdersByMerchantId($merchantId, 'CONFIRMED', 50, 0, true, 'components/cards/confirmed_order_card.php');
         $readyOrders = Order::getOrdersByMerchantId($merchantId, 'READY_FOR_PICKUP', 50, 0, true, 'components/cards/ready_order_card.php');
-        
+
         // 🌟 NEW: Get scheduled orders (waiting for merchant acceptance)
         $scheduledOrders = Order::getOrdersByMerchantId($merchantId, 'SCHEDULED_PENDING', 50, 0, true, 'components/cards/scheduled_order_card.php');
-        
+
         $app->set('pending_orders', $pendingOrders);
         $app->set('confirmed_orders', $confirmedOrders);
         $app->set('ready_orders', $readyOrders);
@@ -1011,7 +1013,6 @@ function neighborhub_init_merchant_context(&$app, $merchantId = null)
     // If no merchant_id available, query for first active merchant relationship
     if (!$merchant_id) {
       $userMerchants = User::getUserMerchants($user_id);
-      logger($userMerchants);
       $merchant = $userMerchants[0] ?? null;
       $merchant_id = $merchant['id'] ?? null;
       // If still no merchant_id available, fall back to customer view
@@ -1090,10 +1091,10 @@ function neighborhub_init_merchant_context(&$app, $merchantId = null)
     $pendingOrders = Order::getOrdersByMerchantId($merchantId, 'PENDING_CONFIRMATION', 50, 0, true, 'components/cards/pending_order_card.php');
     $confirmedOrders = Order::getOrdersByMerchantId($merchantId, 'CONFIRMED', 50, 0, true, 'components/cards/confirmed_order_card.php');
     $readyOrders = Order::getOrdersByMerchantId($merchantId, 'READY_FOR_PICKUP', 50, 0, true, 'components/cards/ready_order_card.php');
-    
+
     // 🌟 NEW: Load scheduled orders (waiting for merchant to accept)
     $scheduledOrders = Order::getOrdersByMerchantId($merchantId, 'SCHEDULED_PENDING', 50, 0, true, 'components/cards/scheduled_order_card.php');
-    
+
     $app->set('pending_orders', $pendingOrders ? $pendingOrders : array());
     $app->set('confirmed_orders', $confirmedOrders ? $confirmedOrders : array());
     $app->set('ready_orders', $readyOrders ? $readyOrders : array());

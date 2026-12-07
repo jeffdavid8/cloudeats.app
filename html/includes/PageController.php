@@ -26,6 +26,7 @@ class PageController
 
     public function handleRequest()
     {
+        /*
         // Enable output buffering to allow headers to be sent after rendering
         if (!ob_get_level()) {
             ob_start();
@@ -41,7 +42,6 @@ class PageController
             $this->checkAuthentication();
         }
 
-        /*
         $redirectUrl = get_var('return', '/');
 
         // Detect if logged in already, and redirect to dashboard
@@ -52,15 +52,16 @@ class PageController
         */
         $this->setMeta();
 
-        app_invoke('neighborhub', 'init', $this->app);
+        //app_invoke('neighborhub', 'init', $this->app);
 
         // Now it's safe to render with appropriate layout
         $this->render();
-
+        /*
         // Flush output buffer
         if (ob_get_level()) {
             ob_end_flush();
         }
+            */
     }
 
     private function setMeta()
@@ -145,18 +146,6 @@ class PageController
         }
 
 
-        // Render complete page with head
-        render('components/head.php', array('meta' => $site_meta));
-
-        render('components/open_body_tag.php', array('page_name' => $this->page));
-
-        render('components/audio_interfaces.php'); ?>
-
-        <div id="loadingIndicator">
-            <?php render('components/loading_indicator.php'); ?>
-        </div>
-
-        <?php
         switch ($layout) {
             case 'default':
                 $this->renderWithDefaultLayout();
@@ -180,10 +169,11 @@ class PageController
         </body>
 
         </html>
-<?php
+        <?php
     }
 
-    public function getApp() {
+    public function getApp()
+    {
         return $this->app;
     }
 
