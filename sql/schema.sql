@@ -469,24 +469,24 @@ CREATE TABLE neighborhub_pos_quotes (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Additional indexes for neighborhub
-CREATE INDEX IF NOT EXISTS idx_nh_merch_user ON neighborhub_merchants(user_id, status);
-CREATE INDEX IF NOT EXISTS idx_nh_merch_status ON neighborhub_merchants(status);
-CREATE INDEX IF NOT EXISTS idx_nh_cust_user ON neighborhub_customers(user_id, status);
-CREATE INDEX IF NOT EXISTS idx_nh_cust_status ON neighborhub_customers(status);
-CREATE SPATIAL INDEX IF NOT EXISTS idx_merchants_spatial ON neighborhub_merchants(location);
-CREATE SPATIAL INDEX IF NOT EXISTS idx_tracking_spatial ON neighborhub_delivery_tracking(location);
-CREATE SPATIAL INDEX IF NOT EXISTS idx_couriers_spatial ON neighborhub_couriers(location);
-CREATE INDEX IF NOT EXISTS idx_nh_mu_user ON neighborhub_merchant_users(user_id, status);
-CREATE INDEX IF NOT EXISTS idx_nh_mu_merch ON neighborhub_merchant_users(merchant_id, status);
-CREATE INDEX IF NOT EXISTS idx_nh_prod_merch ON neighborhub_products(merchant_id, is_available);
-CREATE INDEX IF NOT EXISTS idx_nh_orders_num ON neighborhub_orders(order_number);
-CREATE INDEX IF NOT EXISTS idx_nh_orders_cust ON neighborhub_orders(customer_id, state);
-CREATE INDEX IF NOT EXISTS idx_nh_orders_merch ON neighborhub_orders(merchant_id, state);
-CREATE INDEX IF NOT EXISTS idx_nh_orders_cour ON neighborhub_orders(courier_id, state);
-CREATE INDEX IF NOT EXISTS idx_nh_orders_state_time ON neighborhub_orders(state, created_at);
-CREATE INDEX IF NOT EXISTS idx_nh_orders_scheduled ON neighborhub_orders(merchant_id, scheduled_status, scheduled_for);
-CREATE INDEX IF NOT EXISTS idx_nh_cour_geo ON neighborhub_couriers(status, latitude, longitude);
-CREATE INDEX IF NOT EXISTS idx_nh_track_order ON neighborhub_delivery_tracking(order_id, created_at);
+CREATE INDEX idx_nh_merch_user ON neighborhub_merchants(user_id, status);
+CREATE INDEX idx_nh_merch_status ON neighborhub_merchants(status);
+CREATE INDEX idx_nh_cust_user ON neighborhub_customers(user_id, status);
+CREATE INDEX idx_nh_cust_status ON neighborhub_customers(status);
+CREATE SPATIAL INDEX idx_merchants_spatial ON neighborhub_merchants(location);
+CREATE SPATIAL INDEX idx_tracking_spatial ON neighborhub_delivery_tracking(location);
+CREATE SPATIAL INDEX idx_couriers_spatial ON neighborhub_couriers(location);
+CREATE INDEX idx_nh_mu_user ON neighborhub_merchant_users(user_id, status);
+CREATE INDEX idx_nh_mu_merch ON neighborhub_merchant_users(merchant_id, status);
+CREATE INDEX idx_nh_prod_merch ON neighborhub_products(merchant_id, is_available);
+CREATE INDEX idx_nh_orders_num ON neighborhub_orders(order_number);
+CREATE INDEX idx_nh_orders_cust ON neighborhub_orders(customer_id, state);
+CREATE INDEX idx_nh_orders_merch ON neighborhub_orders(merchant_id, state);
+CREATE INDEX idx_nh_orders_cour ON neighborhub_orders(courier_id, state);
+CREATE INDEX idx_nh_orders_state_time ON neighborhub_orders(state, created_at);
+CREATE INDEX idx_nh_orders_scheduled ON neighborhub_orders(merchant_id, scheduled_status, scheduled_for);
+CREATE INDEX idx_nh_cour_geo ON neighborhub_couriers(status, latitude, longitude);
+CREATE INDEX idx_nh_track_order ON neighborhub_delivery_tracking(order_id, created_at);
 
 -- ============================================================================
 -- NOTIFICATIONS TABLES (Phase 2 - In-App Notifications)
@@ -524,9 +524,9 @@ CREATE TABLE IF NOT EXISTS neighborhub_notifications (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Additional indexes for notification queries
-CREATE INDEX IF NOT EXISTS idx_notif_type ON neighborhub_notifications(notification_type, created_at);
-CREATE INDEX IF NOT EXISTS idx_notif_merchant_ordered ON neighborhub_notifications(recipient_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_notif_customer_ordered ON neighborhub_notifications(recipient_id, created_at DESC);
+CREATE INDEX idx_notif_type ON neighborhub_notifications(notification_type, created_at);
+CREATE INDEX idx_notif_merchant_ordered ON neighborhub_notifications(recipient_id, created_at DESC);
+CREATE INDEX idx_notif_customer_ordered ON neighborhub_notifications(recipient_id, created_at DESC);
 
 SET FOREIGN_KEY_CHECKS = 1;
 
