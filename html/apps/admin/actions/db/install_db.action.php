@@ -39,12 +39,21 @@ if (!file_exists($schemaFile)) {
 
 $schemaSql = file_get_contents($schemaFile);
 
+// Disable foreign key checks BEFORE executing statements
+try {
+  $app->db->exec('SET FOREIGN_KEY_CHECKS = 0;');
+  $log[] = '✓ Disabled foreign key checks';
+} catch (PDOException $e) {
+  error_log('Failed to disable foreign key checks: ' . $e->getMessage());
+  $log[] = '⚠ Failed to disable foreign key checks: ' . $e->getMessage();
+}
+
 // Split by semicolon and execute each statement
 foreach (explode(';', $schemaSql) as $statement) {
   $q = trim($statement);
   
-  // Skip empty statements and comments
-  if (!$q || str_starts_with($q, '--')) {
+  // Skip empty statements, comments, and SET FOREIGN_KEY_CHECKS (we already handled it)
+  if (!$q || str_starts_with($q, '--') || str_contains($q, 'SET FOREIGN_KEY_CHECKS')) {
     continue;
   }
 
@@ -63,9 +72,23 @@ foreach (explode(';', $schemaSql) as $statement) {
     error_log('Query: ' . $q);
     error_log('-----------------------------------------------------');
     
-    $log[] = '✗ ERROR: ' . $e->getMessage();
-    $result['errors'] = isset($result['errors']) ? $result['errors'] . "\n" . $e->getMessage() : $e->getMessage();
+    // For certain errors, log as warning instead of error
+    if (str_contains($e->getMessage(), '3730') || str_contains($e->getMessage(), '1050') || str_contains($e->getMessage(), '1061')) {
+      $log[] = '⚠ SKIPPED: ' . $e->getMessage();
+    } else {
+      $log[] = '✗ ERROR: ' . $e->getMessage();
+      $result['errors'] = isset($result['errors']) ? $result['errors'] . "\n" . $e->getMessage() : $e->getMessage();
+    }
   }
+}
+
+// Re-enable foreign key checks AFTER all statements
+try {
+  $app->db->exec('SET FOREIGN_KEY_CHECKS = 1;');
+  $log[] = '✓ Re-enabled foreign key checks';
+} catch (PDOException $e) {
+  error_log('Failed to re-enable foreign key checks: ' . $e->getMessage());
+  $log[] = '⚠ Failed to re-enable foreign key checks: ' . $e->getMessage();
 }
 
 $result['schema'] = 'schema.sql executed';
