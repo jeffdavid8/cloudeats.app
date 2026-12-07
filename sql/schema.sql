@@ -122,9 +122,8 @@ CREATE TABLE IF NOT EXISTS pasture_handshakes (
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE INDEX idx_nexus_label ON stitch_nexus(nexus_label);
-CREATE INDEX idx_stitch_id ON stitch_nexus(stitch_id);
-CREATE INDEX idx_nexus_dynamic ON stitch_nexus(weight, last_accessed);
+-- Note: stitch_nexus already has PRIMARY KEY (stitch_id, nexus_id, nexus_label)
+-- which creates indexes on those columns, so we don't create them separately
 
 -- ============================================================================
 -- NEIGHBORHUB APP TABLES
@@ -470,6 +469,25 @@ CREATE TABLE neighborhub_pos_quotes (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Additional indexes for neighborhub
+DROP INDEX IF EXISTS idx_nh_merch_user ON neighborhub_merchants;
+DROP INDEX IF EXISTS idx_nh_merch_status ON neighborhub_merchants;
+DROP INDEX IF EXISTS idx_nh_cust_user ON neighborhub_customers;
+DROP INDEX IF EXISTS idx_nh_cust_status ON neighborhub_customers;
+DROP INDEX IF EXISTS idx_merchants_spatial ON neighborhub_merchants;
+DROP INDEX IF EXISTS idx_tracking_spatial ON neighborhub_delivery_tracking;
+DROP INDEX IF EXISTS idx_couriers_spatial ON neighborhub_couriers;
+DROP INDEX IF EXISTS idx_nh_mu_user ON neighborhub_merchant_users;
+DROP INDEX IF EXISTS idx_nh_mu_merch ON neighborhub_merchant_users;
+DROP INDEX IF EXISTS idx_nh_prod_merch ON neighborhub_products;
+DROP INDEX IF EXISTS idx_nh_orders_num ON neighborhub_orders;
+DROP INDEX IF EXISTS idx_nh_orders_cust ON neighborhub_orders;
+DROP INDEX IF EXISTS idx_nh_orders_merch ON neighborhub_orders;
+DROP INDEX IF EXISTS idx_nh_orders_cour ON neighborhub_orders;
+DROP INDEX IF EXISTS idx_nh_orders_state_time ON neighborhub_orders;
+DROP INDEX IF EXISTS idx_nh_orders_scheduled ON neighborhub_orders;
+DROP INDEX IF EXISTS idx_nh_cour_geo ON neighborhub_couriers;
+DROP INDEX IF EXISTS idx_nh_track_order ON neighborhub_delivery_tracking;
+
 CREATE INDEX idx_nh_merch_user ON neighborhub_merchants(user_id, status);
 CREATE INDEX idx_nh_merch_status ON neighborhub_merchants(status);
 CREATE INDEX idx_nh_cust_user ON neighborhub_customers(user_id, status);
@@ -525,6 +543,10 @@ CREATE TABLE IF NOT EXISTS neighborhub_notifications (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Additional indexes for notification queries
+DROP INDEX IF EXISTS idx_notif_type ON neighborhub_notifications;
+DROP INDEX IF EXISTS idx_notif_merchant_ordered ON neighborhub_notifications;
+DROP INDEX IF EXISTS idx_notif_customer_ordered ON neighborhub_notifications;
+
 CREATE INDEX idx_notif_type ON neighborhub_notifications(notification_type, created_at);
 CREATE INDEX idx_notif_merchant_ordered ON neighborhub_notifications(recipient_id, created_at DESC);
 CREATE INDEX idx_notif_customer_ordered ON neighborhub_notifications(recipient_id, created_at DESC);
