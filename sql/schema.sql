@@ -88,7 +88,7 @@ CREATE TABLE IF NOT EXISTS memory_anchors (
     lng DOUBLE,
     projected_to DATETIME DEFAULT CURRENT_TIMESTAMP,
     architect_id INT NOT NULL,
-    content_type VARCHAR(50) NOT NULL DEFAULT 'observation' CHECK (content_type IN ('stitch', 'observation', 'story', 'photo', 'ancestry_record', 'audio', 'philosophy', 'sovereign_truth', 'pure_heart', 'system_glitch')),
+    content_type VARCHAR(50) NOT NULL DEFAULT 'observation' CHECK (content_type IN ('stitch', 'observation', 'story', 'photo', 'ancestry_record', 'audio', 'philosophy', 'sovereign_truth', 'pure_heart', 'system_glitch', 'epoch_marker', 'historical_snapshot', 'default', 'token_credit')),
     status VARCHAR(20) DEFAULT 'active' CHECK (status IN ('active', 'disputed', 'verified', 'deleted')),
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (architect_id) REFERENCES users(id)
@@ -352,6 +352,9 @@ CREATE TABLE neighborhub_orders (
     cancelled_at DATETIME,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     type VARCHAR(50) DEFAULT 'default',
+    order_type VARCHAR(50) DEFAULT 'ONLINE',
+    payment_status VARCHAR(50) DEFAULT 'UNTRACKED',
+    payment_recorded_by VARCHAR(255),
     meta JSON NOT NULL,
     scheduled_for DATETIME NULL COMMENT 'When customer wants order fulfilled. NULL = ASAP when merchant opens',
     scheduled_status VARCHAR(20) DEFAULT 'active' CHECK(scheduled_status IN ('active', 'cancelled', 'confirmed')) COMMENT 'active=awaiting confirmation, confirmed=accepted by merchant, cancelled=customer cancelled',
