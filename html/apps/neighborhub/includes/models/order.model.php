@@ -1105,6 +1105,9 @@ class Order
     {
         try {
             $db = App::getInstance()->db;
+            $app = App::getInstance('neighborhub');
+            $app->includeModel('merchant');
+            $app->includeModel('menu');
 
             // Get the order
             $stmt = $db->prepare("SELECT * FROM neighborhub_orders WHERE id = ?");
