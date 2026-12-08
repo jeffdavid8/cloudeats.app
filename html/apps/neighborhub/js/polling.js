@@ -211,6 +211,9 @@ class NeighborhubPoller {
     const pendingConfirm = orders.pending
       ? orders.pending.filter((o) => o.state === "PENDING_CONFIRMATION")
       : [];
+    const scheduled = orders.scheduled
+      ? orders.scheduled.filter((o) => o.state === "SCHEDULED_PENDING")
+      : [];
     const confirmed = orders.confirmed
       ? orders.confirmed.filter((o) => o.state === "CONFIRMED")
       : [];
@@ -218,15 +221,17 @@ class NeighborhubPoller {
       ? orders.ready.filter((o) => o.state === "READY_FOR_PICKUP")
       : [];
 
-    // Save active tracking array
+    // Save active tracking array (now includes scheduled orders)
     this.allActiveOrderIds = [
       ...pendingConfirm.map((o) => o.id),
+      ...scheduled.map((o) => o.id),
       ...confirmed.map((o) => o.id),
       ...ready.map((o) => o.id),
     ];
 
-    // Trigger New Order alerts (only for pending)
-    var currentPendingOrderCount = pendingConfirm.length;
+    // Trigger New Order alerts (only for new pending or scheduled orders)
+    const allPendingOrders = [...pendingConfirm, ...scheduled];
+    var currentPendingOrderCount = allPendingOrders.length;
     if (
       typeof lastPendingOrderCount !== "undefined" &&
       currentPendingOrderCount > lastPendingOrderCount
@@ -245,12 +250,12 @@ class NeighborhubPoller {
     // --- LAYOUT ROUTING ---
     if (isLobbyMode) {
       // Lobby mode maps directly to your explicit layout dataset values
-      this.updateOrderSection("pending", pendingConfirm, true);
+      this.updateOrderSection("pending", allPendingOrders, true);
       this.updateOrderSection("confirmed", confirmed, true);
       this.updateOrderSection("ready-for-pickup", ready, true);
     } else {
       // Standard 3-column Expo KDS Mode (Kitchen view keys)
-      this.updateOrderSection("pending", pendingConfirm, false);
+      this.updateOrderSection("pending", allPendingOrders, false);
       this.updateOrderSection("confirmed", confirmed, false);
       this.updateOrderSection("ready", ready, false);
     }

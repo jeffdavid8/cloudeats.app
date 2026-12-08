@@ -696,16 +696,9 @@ class Order
 
             // Hydrate orders with their respective items if requested
             if ($orders && ($includeItems || $template)) {
-                error_log("DEBUG getOrdersByMerchantId: Processing " . count($orders) . " orders with includeItems=$includeItems, template=$template");
                 foreach ($orders as &$order) {
-                    if ($includeItems) {
-                        $order['items'] = self::getOrderItems($order['id']);
-                        error_log("  - Order " . $order['order_number'] . ": fetched " . count($order['items']) . " items");
-                    }
-                    if ($template) {
-                        error_log("  - Order " . $order['order_number'] . ": rendering template, has items: " . (isset($order['items']) ? 'YES' : 'NO'));
-                        $order['html'] = render($template, array('order' => $order), true);
-                    }
+                    if ($includeItems) $order['items'] = self::getOrderItems($order['id']);
+                    if ($template) $order['html'] = render($template, array('order' => $order), true);
                 }
 
                 unset($order); // Break reference safeguard

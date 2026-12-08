@@ -34,9 +34,6 @@ if (!empty($order['items'])) {
 }
 
 $hasInactiveItems = !empty($itemsWithInactiveCategories);
-
-// DEBUG: Log what we're rendering
-error_log("DEBUG scheduled_order_card: order_id=" . $orderId . ", has_items=" . (!empty($order['items']) ? 'YES:' . count($order['items']) : 'NO'));
 ?>
 
 <div class="nh-card nh-order-card nh-scheduled-order-card"

@@ -3336,16 +3336,21 @@ function handle_get_pending_orders($request)
   $pendingConfirmOrders = Order::getOrdersByMerchantId($merchantId, 'PENDING_CONFIRMATION', 50, 0, true, 'components/cards/pending_order_card.php');
   $confirmedOrders = Order::getOrdersByMerchantId($merchantId, 'CONFIRMED', 50, 0, true, 'components/cards/confirmed_order_card.php');
   $readyOrders = Order::getOrdersByMerchantId($merchantId, 'READY_FOR_PICKUP', 50, 0, true, 'components/cards/ready_order_card.php');
+  
+  // 🌟 NEW: Include scheduled orders in the active orders list
+  // These orders were created when merchant was offline and are waiting for acceptance
+  $scheduledOrders = Order::getOrdersByMerchantId($merchantId, 'SCHEDULED_PENDING', 50, 0, true, 'components/cards/scheduled_order_card.php');
 
   http_response_code(200);
   exit(json_encode(array(
     'success' => true,
     'orders' => array(
       'pending' => $pendingConfirmOrders,
+      'scheduled' => $scheduledOrders,
       'confirmed' => $confirmedOrders,
       'ready' => $readyOrders,
     ),
-    'count' => count($pendingConfirmOrders) + count($confirmedOrders) + count($readyOrders),
+    'count' => count($pendingConfirmOrders) + count($scheduledOrders) + count($confirmedOrders) + count($readyOrders),
   )));
 }
 
