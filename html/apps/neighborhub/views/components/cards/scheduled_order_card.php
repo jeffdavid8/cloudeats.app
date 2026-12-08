@@ -193,16 +193,28 @@ function promoteScheduledOrder(orderId, buttonEl) {
   buttons.forEach(btn => btn.disabled = true);
   loader.style.display = 'block';
 
-  mb.ajax('neighborhub', 'promote_scheduled_order', { order_id: orderId }, function(response) {
-    if (response.success) {
-      showAlert('✓ Order accepted! Payment captured.', 'success');
-      // Animate card removal
-      card.style.opacity = '0.5';
-      setTimeout(() => card.remove(), 300);
-      // Refresh order list
-      location.reload();
-    } else {
-      showAlert('Error: ' + response.error, 'error');
+  mb.ajax({
+    type: 'POST',
+    url: '/?api=neighborhub&action=promote_scheduled_order',
+    data: JSON.stringify({
+      order_id: orderId
+    }),
+    success: function(response) {
+      if (response.success) {
+        showAlert('✓ Order accepted! Payment captured.', 'success');
+        // Animate card removal
+        card.style.opacity = '0.5';
+        setTimeout(() => card.remove(), 300);
+        // Refresh order list
+        location.reload();
+      } else {
+        showAlert('Error: ' + response.error, 'error');
+        buttons.forEach(btn => btn.disabled = false);
+        loader.style.display = 'none';
+      }
+    },
+    error: function() {
+      showAlert('Network error', 'error');
       buttons.forEach(btn => btn.disabled = false);
       loader.style.display = 'none';
     }
@@ -223,19 +235,29 @@ function rejectScheduledOrder(orderId, buttonEl) {
   buttons.forEach(btn => btn.disabled = true);
   loader.style.display = 'block';
 
-  mb.ajax('neighborhub', 'cancel_scheduled_order', { 
-    order_id: orderId,
-    reason: 'merchant_rejected'
-  }, function(response) {
-    if (response.success) {
-      showAlert('✓ Order rejected and refunded.', 'success');
-      // Animate card removal
-      card.style.opacity = '0.5';
-      setTimeout(() => card.remove(), 300);
-      // Refresh order list
-      location.reload();
-    } else {
-      showAlert('Error: ' + response.error, 'error');
+  mb.ajax({
+    type: 'POST',
+    url: '/?api=neighborhub&action=cancel_scheduled_order',
+    data: JSON.stringify({
+      order_id: orderId,
+      reason: 'merchant_rejected'
+    }),
+    success: function(response) {
+      if (response.success) {
+        showAlert('✓ Order rejected and refunded.', 'success');
+        // Animate card removal
+        card.style.opacity = '0.5';
+        setTimeout(() => card.remove(), 300);
+        // Refresh order list
+        location.reload();
+      } else {
+        showAlert('Error: ' + response.error, 'error');
+        buttons.forEach(btn => btn.disabled = false);
+        loader.style.display = 'none';
+      }
+    },
+    error: function() {
+      showAlert('Network error', 'error');
       buttons.forEach(btn => btn.disabled = false);
       loader.style.display = 'none';
     }
