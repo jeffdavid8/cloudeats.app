@@ -45,6 +45,11 @@ class Merchant
             ? ['status' => 'closed', 'message' => 'Temporarily paused']
             : ['status' => 'open', 'message' => 'Open'];
     }
+
+    public static function canScheduleOrders($merchant): array
+    {
+        return ['allowed' => true, 'message' => ''];
+    }
 }
 
 class Menu

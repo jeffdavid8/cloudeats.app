@@ -845,6 +845,18 @@ if (!$this->user->is_admin) {
             </select>
             <label for="status">Merchant Status</label>
           </div>
+          <div class="input-field col s12 m6">
+            <input
+              type="number"
+              id="order-accept-timeout-minutes"
+              name="order_accept_timeout_minutes"
+              min="0"
+              max="<?= Merchant::MAX_ORDER_ACCEPT_TIMEOUT_MINUTES ?>"
+              step="1"
+              value="<?= Merchant::getOrderAcceptTimeoutMinutes($merchant) ?>" />
+            <label for="order-accept-timeout-minutes" class="active">Auto-cancel unaccepted orders after (minutes)</label>
+            <span class="helper-text">0 turns it off. Scheduled orders are never auto-cancelled.</span>
+          </div>
 
         </div>
         <div class="row">
@@ -1309,6 +1321,7 @@ if (!$this->user->is_admin) {
           submissionPayload.append('delivery_assignment_mode', deliveryAssignmentMode);
           submissionPayload.append('delivery_max_distance', deliveryMaxDistance);
           submissionPayload.append('status', status);
+          submissionPayload.append('order_accept_timeout_minutes', document.getElementById('order-accept-timeout-minutes').value.trim());
           /*
           console.log('Constructed submission payload with user ID lookup:', {
             merchant_id: merchantId,

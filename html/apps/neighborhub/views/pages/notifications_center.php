@@ -257,11 +257,11 @@ if (!defined('MB_RUNNING')) exit;
             console.log('Initializing NotificationCenter');
             this.loadNotifications();
 
-            // Setup WebSocket listener for real-time updates
-            if (typeof WebSocketManager !== 'undefined') {
-                WebSocketManager.connect();
-                WebSocketManager.on('notification', (data) => {
-                    console.log('WebSocket notification received in center:', data);
+            // Setup Notification Polling listener for real-time updates
+            if (typeof NotificationPoller !== 'undefined') {
+                NotificationPoller.connect();
+                NotificationPoller.on('notification', (data) => {
+                    console.log('Notification received in center:', data);
                     this.loadNotifications();
                 });
             } else {

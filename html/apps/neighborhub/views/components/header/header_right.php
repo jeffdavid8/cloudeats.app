@@ -71,7 +71,8 @@ if ($isUserLoggedIn) {
                 <i class="fas fa-shopping-basket" aria-hidden="true"></i>
                 <span class="nh-cart-subtotal-preview" aria-hidden="true" hidden></span>
                 <span class="nh-cart-count-badge badge red white-text circle" aria-hidden="true" style="position: absolute; top: -4px; right: -3px; font-size: 11px; font-weight:700; display:none; min-width:20px; height:20px; line-height:20px; padding:0;">0</span>
-            </a></li>
+            </a>
+        </li>
     <? } ?>
 
 
@@ -116,21 +117,18 @@ if ($isUserLoggedIn) {
 
             <!-- Dropdown Structure -->
             <ul id="user-dropdown" class="dropdown-content" style="top: 60px !important;">
-                <?
-                if (($currentView == 'customer') && (!empty($customerOrders))): ?>
-                    <li>
-                        <a href="/?app=neighborhub&view=customer&p=dashboard" class="" style="color: var(--primary-color);">
-                            <i class="fas fa-receipt"></i> My CloudEats
-                        </a>
-                    </li>
-                <? endif; ?>
+                <li>
+                    <a href="/?app=neighborhub&view=customer&p=dashboard" class="" style="color: var(--primary-color);">
+                        <i class="fas fa-receipt"></i> My CloudEats
+                    </a>
+                </li>
                 <!-- Customer Marketplace (Always Available) -->
                 <li>
                     <a href="/"
                         title="Switch to Customer view"
                         style="">
                         <i class="material-icons" style="">shopping_cart</i>
-                        Customer Marketplace
+                        Marketplace
                     </a>
                 </li>
 
@@ -442,10 +440,10 @@ if ($isUserLoggedIn) {
             setTimeout(() => this.loadDropdownNotifications(), 500);
             this.updateNotificationBadge();
 
-            // Setup WebSocket listener
-            if (typeof WebSocketManager !== 'undefined') {
-                WebSocketManager.connect();
-                WebSocketManager.on('notification', (data) => {
+            // Setup Notification Polling listener
+            if (typeof NotificationPoller !== 'undefined') {
+                NotificationPoller.connect();
+                NotificationPoller.on('notification', (data) => {
                     this.handleNewNotification(data);
                 });
             } else {

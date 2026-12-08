@@ -7,6 +7,7 @@
   function publish(element, status, stale) {
     element.dataset.status = status.status;
     element.dataset.stale = stale ? "true" : "false";
+    element.dataset.canSchedule = !stale && status.can_schedule ? "true" : "false";
     element.classList.remove("is-open", "is-closed", "is-opening-soon", "is-closing-soon", "is-stale");
     element.classList.add(stale ? "is-stale" : `is-${status.status}`);
     if (!stale && status.urgency) element.classList.add(`is-${status.urgency}`);
@@ -19,7 +20,14 @@
     });
     element.dispatchEvent(new CustomEvent("nh:merchant-status", {
       bubbles: true,
-      detail: { merchantId: element.dataset.merchantId, status: status.status, open: !stale && status.status === "open", stale },
+      detail: {
+        merchantId: element.dataset.merchantId,
+        status: status.status,
+        open: !stale && status.status === "open",
+        stale,
+        canSchedule: !!status.can_schedule,
+        reopenTime: status.reopen_time || "",
+      },
     }));
   }
 

@@ -38,6 +38,11 @@ class Merchant
         $status = in_array($GLOBALS['mode'], ['closed', 'merchant-closed', 'staff-closed'], true) ? 'closed' : 'open';
         return ['status' => $status, 'urgency' => '', 'label' => ucfirst($status), 'message' => ucfirst($status)];
     }
+
+    public static function canScheduleOrders($merchant): array
+    {
+        return ['allowed' => false, 'message' => ''];
+    }
 }
 
 class FixtureApp

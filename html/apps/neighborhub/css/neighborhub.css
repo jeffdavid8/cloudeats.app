@@ -497,6 +497,8 @@ header.header #user-dropdown {
     width: auto !important;
   }
 }
+
+
 /* ============================================================================
    5. CARD COMPONENTS
    ============================================================================ */
@@ -924,6 +926,14 @@ header.header #user-dropdown {
 
 .dayMode body .nh-order-item-price {
   color: var(--gray-900);
+}
+
+.dayMode #nh-order-scheduler-container {
+  background: #ececec;
+}
+
+.nightMode #nh-order-scheduler-container {  
+  background: #333;
 }
 
 /* ============================================================================

@@ -236,6 +236,19 @@ if (!isset($storeHours['weekly']) || !is_array($storeHours['weekly'])) {
           <option value="paused" <?php echo ($merchant['status'] ?? '') === 'paused' ? 'selected' : ''; ?>>Paused</option>
         </select>
       </div>
+      <div class="form-group">
+        <label for="order_accept_timeout_minutes">Auto-cancel unaccepted orders after (minutes)</label>
+        <input
+          type="number"
+          id="order_accept_timeout_minutes"
+          min="0"
+          max="<?= Merchant::MAX_ORDER_ACCEPT_TIMEOUT_MINUTES ?>"
+          step="1"
+          value="<?= Merchant::getOrderAcceptTimeoutMinutes($merchant) ?>" />
+        <p class="grey-text text-darken-1">
+          Orders still waiting on this dashboard after this long are cancelled automatically while the dashboard is open. Scheduled orders are never auto-cancelled. Use 0 to turn this off.
+        </p>
+      </div>
       <?php if ($canManageSandboxMode): ?>
         <div class="form-group">
           <label>
@@ -396,7 +409,6 @@ if (!isset($storeHours['weekly']) || !is_array($storeHours['weekly'])) {
 <script src="/apps/neighborhub/js/store-hours-editor.js"></script>
 <script src="/apps/neighborhub/js/merchant-image-picker.js"></script>
 <script>
-  const API_PATH = '?api=neighborhub&action=update_merchant_settings';
   const merchantId = document.getElementById('merchant_id').value;
   const canManageSandboxMode = <?php echo $canManageSandboxMode ? 'true' : 'false'; ?>;
   let merchantImagePicker;
@@ -665,7 +677,7 @@ if (!isset($storeHours['weekly']) || !is_array($storeHours['weekly'])) {
     const selectedProfileId = profileSelect.value;
     const selectedProfileUrl = profileSelect.selectedOptions[0].dataset.imageUrl;
     mb.ajax({
-      url: API_PATH,
+      url: '?api=neighborhub&action=update_merchant_settings',
       method: 'POST',
       data: JSON.stringify({
         merchant_id: merchantId,
@@ -680,6 +692,7 @@ if (!isset($storeHours['weekly']) || !is_array($storeHours['weekly'])) {
         delivery_max_distance: document.getElementById('delivery-max-distance').value,
         delivery_assignment_mode: document.getElementById('delivery_assignment_mode').value,
         status: document.getElementById('status').value,
+        order_accept_timeout_minutes: document.getElementById('order_accept_timeout_minutes').value,
         sandbox_mode: canManageSandboxMode ? document.getElementById('sandbox_mode').checked : undefined
       }),
       success: function(res) {
@@ -705,15 +718,16 @@ if (!isset($storeHours['weekly']) || !is_array($storeHours['weekly'])) {
   function addStaff(e) {
     e.preventDefault();
     mb.ajax({
-      url: API_PATH,
+      url: '?api=neighborhub&action=manage_staff_members',
       method: 'POST',
-      data: {
+      data: JSON.stringify({
         action: 'manage_staff_members',
+        user_id: mb.user.id,
         merchant_id: merchantId,
         staff_action: 'add',
         target_email: document.getElementById('target_email').value.trim(),
         staff_role: document.getElementById('staff_role').value
-      },
+      }),
       success: function(res) {
         M.toast({
           html: 'Staff member added! Refreshing roster...',
@@ -733,14 +747,14 @@ if (!isset($storeHours['weekly']) || !is_array($storeHours['weekly'])) {
   function removeStaff(userId) {
     if (!confirm('Are you sure you want to remove this staff member?')) return;
     mb.ajax({
-      url: API_PATH,
+      url: '?api=neighborhub&action=manage_staff_members',
       method: 'POST',
-      data: {
+      data: JSON.stringify({
         action: 'manage_staff_members',
         merchant_id: merchantId,
         staff_action: 'remove',
         target_user_id: userId
-      },
+      }),
       success: function(res) {
         M.toast({
           html: 'Staff member removed.',

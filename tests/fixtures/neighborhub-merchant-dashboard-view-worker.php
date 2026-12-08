@@ -14,6 +14,11 @@ class Merchant
     {
         return [];
     }
+
+    public static function getOrderAcceptTimeoutMinutes($merchant): int
+    {
+        return 5;
+    }
 }
 
 class DashboardViewContext

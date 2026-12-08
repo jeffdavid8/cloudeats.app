@@ -242,7 +242,9 @@ class Customer
         "SELECT 
                     *
                 FROM neighborhub_customers
-                WHERE user_id = ?"
+                WHERE user_id = ?
+                ORDER BY id ASC
+                LIMIT 1"
       );
       $stmt->execute([$userId]);
       $customer = $stmt->fetch(PDO::FETCH_ASSOC);

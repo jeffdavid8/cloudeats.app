@@ -497,6 +497,19 @@ try {
         $update_data['sandbox_mode'] = filter_var($rawSandboxMode, FILTER_VALIDATE_BOOLEAN);
       }
 
+      if (array_key_exists('order_accept_timeout_minutes', $request)) {
+        $timeout = filter_var($request['order_accept_timeout_minutes'], FILTER_VALIDATE_INT);
+        if ($timeout === false || $timeout < 0 || $timeout > Merchant::MAX_ORDER_ACCEPT_TIMEOUT_MINUTES) {
+          send_json_response(['success' => false, 'message' => 'Auto-cancel time must be between 0 and ' . Merchant::MAX_ORDER_ACCEPT_TIMEOUT_MINUTES . ' minutes.'], 400);
+        }
+        $existingMerchant = Merchant::getMerchantById($merchant_id);
+        $existingMeta = $existingMerchant->meta ?? null;
+        $existingMeta = is_string($existingMeta) ? json_decode($existingMeta, true) : $existingMeta;
+        $existingMeta = is_array($existingMeta) ? $existingMeta : [];
+        $existingMeta['order_accept_timeout_minutes'] = $timeout;
+        $update_data['meta'] = json_encode($existingMeta);
+      }
+
       if (empty($update_data)) {
         send_json_response(['success' => false, 'message' => 'No settings payload provided.'], 400);
       }
@@ -513,9 +526,10 @@ try {
 
     case 'manage_staff_members':
       authenticate_user($request);
+logger($request);
       $merchant_id = intval($request['merchant_id'] ?? 0);
       ensure_merchant_access($request['user_id'], $merchant_id, ['owner']);
-
+logger("Managing staff for merchant $merchant_id");
       $staff_action = $request['staff_action'] ?? '';
       $db = App::getInstance('neighborhub')->db;
 
@@ -551,8 +565,8 @@ try {
 
         // Insert new relation record
         $stmt = $db->prepare(
-          "INSERT INTO neighborhub_merchant_users (merchant_id, user_id, staff_role, status, created_at) 
-             VALUES (?, ?, ?, 'active', NOW())"
+          "INSERT INTO neighborhub_merchant_users (merchant_id, user_id, staff_role, status, created_at, meta) 
+             VALUES (?, ?, ?, 'active', NOW(), '{}')"
         );
         $stmt->execute([$merchant_id, $target_user_id, $staff_role]);
 
@@ -929,16 +943,28 @@ try {
         $platform_rate = floatval($merchant->platform_fee_rate ?? 0.04);
         $platform_fee = round($platform_flat + ($platformTotal * $platform_rate), 2);
 
-        $customer = 0;
-        if ($customerId) {
-          $customer = Customer::getCustomerById($customerId);
-        } else if (!empty($request['customer_phone'])) {
-          $customer = Customer::getCustomerByPhone($request['customer_phone']);
-          $customerId = $customer->id;
-        } else if ($app->user->id) {
-          $customer = Customer::getCustomerByUserId($app->user->id);
-          $customerId = $customer->id;
+        // Resolve the customer from who is checking out now, never from a stale session id
+        $customer = false;
+        $checkoutUserId = (int)($app->user->id ?? 0);
+        if ($checkoutUserId) {
+          $customer = Customer::getCustomerByUserId($checkoutUserId);
+        } else {
+          // Anonymous checkout may only reuse anonymous (unowned) customer records
+          $sessionCustomerId = (int)($_SESSION['customer_id'] ?? 0);
+          if ($sessionCustomerId) {
+            $candidate = Customer::getCustomerById($sessionCustomerId);
+            if ($candidate && empty($candidate->user_id)) {
+              $customer = $candidate;
+            }
+          }
+          if (!$customer && !empty($request['customer_phone'])) {
+            $candidate = Customer::getCustomerByPhone($request['customer_phone']);
+            if ($candidate && empty($candidate->user_id)) {
+              $customer = $candidate;
+            }
+          }
         }
+        $customerId = $customer ? $customer->id : 0;
 
         if (!$customer) {
           $new_customer = array(
@@ -965,7 +991,7 @@ try {
             $update['phone'] = $request['customer_phone'];
           };
 
-          $delivery_locations = $customer->delivery_locations;
+          $delivery_locations = is_array($customer->delivery_locations) ? $customer->delivery_locations : array();
           $found = false;
           foreach ($delivery_locations as &$location) {
             if (strtolower($location['address']) === strtolower($request['delivery_address'])) {
@@ -986,9 +1012,6 @@ try {
 
           $update['delivery_locations'] = $delivery_locations;
           $results['update_result'] = Customer::update($customer->id, $update);
-
-          $customer = Customer::getCustomerByUserId($app->user->id);
-          $customerId = $customer->id;
         }
 
         $return_key = bin2hex(random_bytes(16));
@@ -2761,6 +2784,7 @@ function handle_get_order($request)
 
 function handle_list_customer_orders($request)
 {
+  
   $app = App::getInstance('neighborhub');
   $app->includeModel('order');
   $app->includeModel('customer');
@@ -4242,6 +4266,27 @@ function handle_provision_merchant($request = null)
       'stripe_flat_fee' => $stripe_flat_fee,
       'status' => $status,
     );
+
+    if (array_key_exists('order_accept_timeout_minutes', $request)) {
+      $timeout = filter_var($request['order_accept_timeout_minutes'], FILTER_VALIDATE_INT);
+      if ($timeout === false || $timeout < 0 || $timeout > Merchant::MAX_ORDER_ACCEPT_TIMEOUT_MINUTES) {
+        $db->rollBack();
+        http_response_code(400);
+        exit(json_encode(array(
+          'success' => false,
+          'error' => 'Auto-cancel time must be between 0 and ' . Merchant::MAX_ORDER_ACCEPT_TIMEOUT_MINUTES . ' minutes.'
+        )));
+      }
+      $existingMeta = array();
+      if ($merchantId !== '-1') {
+        $existingMerchant = Merchant::getMerchantById($merchantId);
+        $existingMeta = $existingMerchant->meta ?? null;
+        $existingMeta = is_string($existingMeta) ? json_decode($existingMeta, true) : $existingMeta;
+        $existingMeta = is_array($existingMeta) ? $existingMeta : array();
+      }
+      $existingMeta['order_accept_timeout_minutes'] = $timeout;
+      $merchantData['meta'] = json_encode($existingMeta);
+    }
 
     if ($merchantId === '-1') {
       $merchantId = Merchant::create($merchantData);

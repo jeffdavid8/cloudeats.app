@@ -646,6 +646,8 @@ class Order
                         order_phone,
                         pickup_address,
                         delivery_address,
+                        scheduled_for,
+                        scheduled_reason,
                         created_at,
                         updated_at
                     FROM neighborhub_orders 

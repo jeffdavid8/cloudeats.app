@@ -82,7 +82,7 @@ $screenName = get_var('screen', 'expo');
       <?php if ($screenName === 'expo'): ?>
 
         <section class="nh-pending-queue">
-          <div class="nh-content" data-orders-section="pending">
+          <div class="nh-content" data-orders-section="pending" data-auto-cancel-minutes="<?php echo Merchant::getOrderAcceptTimeoutMinutes($merchantProfile); ?>">
             <h3>
               Pending Confirmation (<span data-pending-count><?php echo count($pendingOrders); ?></span>)
               <a id="toggle-kds-mode-pending"

@@ -54,7 +54,7 @@ function neighborhub_info(&$app)
       'apps/neighborhub/css/merchant-operational-status.css',
     ),
     'scripts' => array(
-      'apps/neighborhub/js/websocket-manager.js',
+      'apps/neighborhub/js/notification-poller.js',
       'apps/neighborhub/js/neighborhub.init.js',
       'apps/neighborhub/js/merchant-operational-status.js',
       'apps/neighborhub/js/merchant-sidenav.js',
@@ -995,7 +995,7 @@ function neighborhub_init_merchant_context(&$app, $merchantId = null)
 
   if (!$user_id) {
     session_notify('Access Denied: You must be logged in to access this merchant storefront.', 'error');
-    header('Location: ?p=login&return=' . rawurlencode('?view=customer&p=dashboard'), true, 302);
+    header('Location: ?p=login&return=' . rawurlencode('?app=neighborhub&view=customer&p=dashboard'), true, 302);
     exit;
   }
 
@@ -1018,7 +1018,7 @@ function neighborhub_init_merchant_context(&$app, $merchantId = null)
       // If still no merchant_id available, fall back to customer view
       if (!$merchant_id) {
         session_notify('Access Denied: You do not have any active merchant relationships.', 'error');
-        header('Location: ?view=customer&p=dashboard', true, 302);
+        header('Location: ?app=neighborhub&view=customer&p=dashboard', true, 302);
         exit;
       }
 
@@ -1078,7 +1078,7 @@ function neighborhub_init_merchant_context(&$app, $merchantId = null)
 
 
       session_notify('Access Denied: You do not hold active staff clearance for this merchant storefront. Returning to customer view.', 'error');
-      header('Location: /?view=customer&p=dashboard', true, 302);
+      header('Location: /?app=neighborhub&view=customer&p=dashboard', true, 302);
       exit;
     }
 
@@ -1181,7 +1181,7 @@ function neighborhub_init_merchant(&$app)
 
     session_notify('Access Denied: You do not hold active staff clearance for this merchant storefront. Returning to customer view.', 'error');
 
-    header('Location: ?view=customer&p=dashboard', true, 302);
+    header('Location: ?app=neighborhub&view=customer&p=dashboard', true, 302);
     exit;
   }
 

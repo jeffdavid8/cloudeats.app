@@ -58,6 +58,26 @@ class Merchant
         }
     }
 
+    public const DEFAULT_ORDER_ACCEPT_TIMEOUT_MINUTES = 5;
+    public const MAX_ORDER_ACCEPT_TIMEOUT_MINUTES = 120;
+
+    /**
+     * Minutes the dashboard waits for a merchant to accept an order before auto-cancelling it.
+     * Stored in merchant meta; 0 disables auto-cancel.
+     */
+    public static function getOrderAcceptTimeoutMinutes($merchant): int
+    {
+        $meta = is_array($merchant) ? ($merchant['meta'] ?? null) : ($merchant->meta ?? null);
+        if (is_string($meta)) {
+            $meta = json_decode($meta, true);
+        }
+        $minutes = is_array($meta) ? ($meta['order_accept_timeout_minutes'] ?? null) : null;
+        if (!is_numeric($minutes) || $minutes < 0 || $minutes > self::MAX_ORDER_ACCEPT_TIMEOUT_MINUTES) {
+            return self::DEFAULT_ORDER_ACCEPT_TIMEOUT_MINUTES;
+        }
+        return (int)$minutes;
+    }
+
     public static function getOperationalStatus($merchant, ?DateTimeImmutable $now = null): array
     {
         $status = is_array($merchant) ? ($merchant['status'] ?? '') : ($merchant->status ?? '');

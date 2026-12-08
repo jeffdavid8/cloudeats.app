@@ -214,7 +214,7 @@ $isShopOnline = ($rawStatus === 'active' || $rawStatus === 'online' || $rawStatu
         <?php endif; ?>
 
         <!-- Pending Tickets -->
-        <div class="nh-content" data-orders-section="pending" style="margin-bottom: 2rem; border-left: 4px solid var(--status-pending-bg);">
+        <div class="nh-content" data-orders-section="pending" data-auto-cancel-minutes="<?php echo Merchant::getOrderAcceptTimeoutMinutes($merchant); ?>" style="margin-bottom: 2rem; border-left: 4px solid var(--status-pending-bg);">
           <div class="content-inner">
             <h3 style="margin-top: 0; margin-bottom: 1.5rem; color: var(--status-pending-text);">
               Pending Confirmation (<span data-pending-count><?php echo $pendingOrderCount; ?></span>)

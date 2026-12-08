@@ -236,7 +236,7 @@ class NeighborhubPoller {
 
       const modal = document.getElementById("new-order-alert-modal");
       if (modal) modal.style.display = "block";
-console.log('here24');
+
       mp3("alert24");
 
       lastPendingOrderCount = currentPendingOrderCount;

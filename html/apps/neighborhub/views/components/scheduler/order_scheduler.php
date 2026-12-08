@@ -16,9 +16,9 @@ $merchantSchedulingMessage = $this->get('merchant_scheduling_message', '');
 ?>
 
 <!-- 🌟 NEW: Order Scheduler Component -->
-<div id="nh-order-scheduler-container" style="display: none; padding: 12px; border-radius: 6px; background: #f5f5f5; margin: 12px 0; border-left: 4px solid #ff9800;">
+<div id="nh-order-scheduler-container" style="display: none; padding: 12px; border-radius: 6px; margin: 12px 0; border-left: 4px solid #ff9800;">
   
-  <p style="margin: 0 0 12px 0; font-weight: 600; color: #555;">
+  <p style="margin: 0 0 12px 0; font-weight: 600;">
     <i class="fas fa-clock" style="margin-right: 8px; color: #ff9800;"></i>
     <span id="nh-scheduler-title">Schedule Your Order</span>
   </p>
@@ -28,7 +28,7 @@ $merchantSchedulingMessage = $this->get('merchant_scheduling_message', '');
     <label style="display: flex; align-items: center; cursor: pointer;">
       <input type="radio" name="scheduling_preference" value="asap" class="nh-scheduling-option" checked>
       <span style="margin-left: 8px; font-weight: 500;">
-        ASAP - <span style="font-size: 0.85rem; color: #666;">As soon as we're back online</span>
+        ASAP - <span style="font-size: 0.85rem;">As soon as we're back online</span>
       </span>
     </label>
   </div>
@@ -131,6 +131,9 @@ $merchantSchedulingMessage = $this->get('merchant_scheduling_message', '');
         
         this.setupEventHandlers();
       } else {
+        // Store is open (or can't take scheduled orders): fall back to ASAP
+        $('input[name="scheduling_preference"][value="asap"]').prop('checked', true);
+        $('#nh-datetime-picker-wrapper').hide();
         container.hide();
       }
     },
@@ -139,6 +142,8 @@ $merchantSchedulingMessage = $this->get('merchant_scheduling_message', '');
      * Set up event handlers for scheduler
      */
     setupEventHandlers: function() {
+      if (this.handlersBound) return;
+      this.handlersBound = true;
       const self = this;
       
       // Handle radio button changes
@@ -308,4 +313,11 @@ $merchantSchedulingMessage = $this->get('merchant_scheduling_message', '');
       return true;
     }
   };
+
+  // Keep the scheduler in sync when the header status refreshes (e.g. store opens/closes)
+  document.addEventListener('nh:merchant-status', function(e) {
+    const d = e.detail || {};
+    if (d.stale || String(d.merchantId) !== String(NHCart.activeMerchantId)) return;
+    NHCart.OrderScheduler.init(d.status !== 'open', d.canSchedule, d.reopenTime);
+  });
 </script>

@@ -126,7 +126,7 @@ if ($spotlightProductId) {
   }
 
   body.nh-has-operational-status {
-    padding-top: 8rem;
+    padding-top: 102px;
   }
 
   .merchant-storefront-hero {

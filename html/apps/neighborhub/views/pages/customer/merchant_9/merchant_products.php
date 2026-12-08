@@ -149,7 +149,7 @@ if ($spotlightProductId && isset($menus[$activeMenuId]['categories'])) {
   }
 
   body.nh-has-operational-status {
-    padding-top: 8rem;
+    padding-top: 102px;
   }
 
   .nightMode .btn,

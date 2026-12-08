@@ -43,15 +43,22 @@ class MerchantStorefront {
     let frame = null;
     const update = () => {
       frame = null;
-      if (reducedMotion.matches || hero.dataset.storefrontLayout !== "hero-full") {
+      if (
+        reducedMotion.matches ||
+        hero.dataset.storefrontLayout !== "hero-full"
+      ) {
         hero.style.removeProperty("--merchant-hero-parallax");
         return;
       }
       const rect = hero.getBoundingClientRect();
       if (rect.bottom < 0 || rect.top > window.innerHeight) return;
-      const offset = (window.innerHeight / 2 - (rect.top + rect.height / 2)) * 0.2;
+      const offset =
+        (window.innerHeight / 2 - (rect.top + rect.height / 2)) * 0.2;
       const limit = rect.height * 0.18;
-      hero.style.setProperty("--merchant-hero-parallax", `${Math.max(-limit, Math.min(limit, offset))}px`);
+      hero.style.setProperty(
+        "--merchant-hero-parallax",
+        `${Math.max(-limit, Math.min(limit, offset))}px`,
+      );
     };
     const schedule = () => {
       if (frame === null) frame = window.requestAnimationFrame(update);
@@ -69,10 +76,14 @@ class MerchantStorefront {
   initTermsBannerOffset() {
     const update = () => {
       const banner = document.getElementById("nh-terms-banner");
-      const height = banner && window.getComputedStyle(banner).display !== "none"
-        ? banner.getBoundingClientRect().height
-        : 0;
-      document.documentElement.style.setProperty("--nh-terms-height", `${height}px`);
+      const height =
+        banner && window.getComputedStyle(banner).display !== "none"
+          ? banner.getBoundingClientRect().height
+          : 0;
+      document.documentElement.style.setProperty(
+        "--nh-terms-height",
+        `${height}px`,
+      );
     };
     update();
     window.addEventListener("resize", update);
@@ -88,10 +99,17 @@ class MerchantStorefront {
   bindDraftPreviewMessages() {
     if (document.body.dataset.storefrontPreview !== "true") return;
     window.addEventListener("message", (event) => {
-      if (event.origin !== window.location.origin || !event.data || event.data.type !== "merchant-storefront-draft") {
+      if (
+        event.origin !== window.location.origin ||
+        !event.data ||
+        event.data.type !== "merchant-storefront-draft"
+      ) {
         return;
       }
-      if (!event.data.configuration || typeof event.data.configuration !== "object") {
+      if (
+        !event.data.configuration ||
+        typeof event.data.configuration !== "object"
+      ) {
         return;
       }
       this.applyPublishedConfiguration(event.data.configuration);
@@ -101,20 +119,39 @@ class MerchantStorefront {
   applyPublishedConfiguration(configuration) {
     const root = document.documentElement;
     const colors = configuration.colors || {};
-    if (colors.primary) root.style.setProperty("--merchant-primary", colors.primary);
-    if (colors.background) root.style.setProperty("--merchant-background", colors.background);
+    if (colors.primary)
+      root.style.setProperty("--merchant-primary", colors.primary);
+    if (colors.background)
+      root.style.setProperty("--merchant-background", colors.background);
     if (colors.text) root.style.setProperty("--merchant-text", colors.text);
-    if (colors.primary) document.body.style.setProperty("--merchant-primary", colors.primary);
-    if (colors.background) document.body.style.setProperty("--merchant-background", colors.background);
-    if (colors.text) document.body.style.setProperty("--merchant-text", colors.text);
+    if (colors.primary)
+      document.body.style.setProperty("--merchant-primary", colors.primary);
+    if (colors.background)
+      document.body.style.setProperty(
+        "--merchant-background",
+        colors.background,
+      );
+    if (colors.text)
+      document.body.style.setProperty("--merchant-text", colors.text);
     document.body.dataset.storefrontTheme = configuration.theme || "default";
-    document.body.dataset.storefrontLayout = configuration.layout || "hero-centered";
+    document.body.dataset.storefrontLayout =
+      configuration.layout || "hero-centered";
     const hero = document.querySelector(".merchant-storefront-hero");
-    if (hero && ["hero-centered", "hero-split", "hero-minimal", "hero-full"].includes(configuration.layout)) {
+    if (
+      hero &&
+      ["hero-centered", "hero-split", "hero-minimal", "hero-full"].includes(
+        configuration.layout,
+      )
+    ) {
       hero.dataset.storefrontLayout = configuration.layout;
     }
     if (hero) {
-      hero.dataset.storefrontLogoStyle = ["default", "original", "circle", "rectangle"].includes(configuration.logo_style)
+      hero.dataset.storefrontLogoStyle = [
+        "default",
+        "original",
+        "circle",
+        "rectangle",
+      ].includes(configuration.logo_style)
         ? configuration.logo_style
         : "default";
     }
@@ -127,12 +164,16 @@ class MerchantStorefront {
     $(".category-menu-item, .category-menu-item-back-to-top")
       .closest("li")
       .toggle(visibility.categories !== false);
-    $(".secondary-category-menu, .menu-toggle-wrapper")
-      .toggle(visibility.categories !== false);
+    $(".secondary-category-menu, .menu-toggle-wrapper").toggle(
+      visibility.categories !== false,
+    );
     $(".merchant-info-card").toggle(visibility.contact !== false);
     const operationalStatus = $("#nh-merchant-operational-status");
     operationalStatus.toggle(visibility.operational_status !== false);
-    document.body.classList.toggle("nh-operational-status-hidden", visibility.operational_status === false);
+    document.body.classList.toggle(
+      "nh-operational-status-hidden",
+      visibility.operational_status === false,
+    );
   }
 
   applyStorefrontAssets(configuration) {
@@ -143,10 +184,16 @@ class MerchantStorefront {
     const assets = configuration.assets || {};
     const assetUrls = configuration.asset_urls || {};
     const profileImage = hero.dataset.storefrontProfileImage || "";
-    const logoUrl = assets.logo_id && assetUrls[assets.logo_id] ? assetUrls[assets.logo_id] : profileImage;
-    const heroUrl = assets.hero_id && assetUrls[assets.hero_id]
-      ? assetUrls[assets.hero_id]
-      : (hero.dataset.storefrontLayout === "hero-full" ? profileImage : "");
+    const logoUrl =
+      assets.logo_id && assetUrls[assets.logo_id]
+        ? assetUrls[assets.logo_id]
+        : profileImage;
+    const heroUrl =
+      assets.hero_id && assetUrls[assets.hero_id]
+        ? assetUrls[assets.hero_id]
+        : hero.dataset.storefrontLayout === "hero-full"
+          ? profileImage
+          : "";
 
     if (logo) {
       logo.src = logoUrl;
@@ -160,24 +207,32 @@ class MerchantStorefront {
     const banner = document.getElementById("nh-merchant-operational-status");
     if (!banner) return;
     const disabledByStatus = new WeakSet();
-    const update = (open) => {
-      this.operationalStatus = { open };
-      document.querySelectorAll(".nh-add-standard-btn, .nh-customize-trigger").forEach((button) => {
-        if (!open && !button.disabled) {
-          disabledByStatus.add(button);
-          button.disabled = true;
-          button.setAttribute("aria-disabled", "true");
-          button.classList.add("nh-merchant-closed-action");
-        } else if (open && disabledByStatus.has(button)) {
-          disabledByStatus.delete(button);
-          button.disabled = false;
-          button.removeAttribute("aria-disabled");
-          button.classList.remove("nh-merchant-closed-action");
-        }
-      });
+    const update = (open, canSchedule) => {
+      const canOrder = open || canSchedule;
+      this.operationalStatus = { open, canSchedule, canOrder };
+      document
+        .querySelectorAll(".nh-add-standard-btn, .nh-customize-trigger")
+        .forEach((button) => {
+          if (!canOrder && !button.disabled) {
+            disabledByStatus.add(button);
+            button.disabled = true;
+            button.setAttribute("aria-disabled", "true");
+            button.classList.add("nh-merchant-closed-action");
+          } else if (canOrder && disabledByStatus.has(button)) {
+            disabledByStatus.delete(button);
+            button.disabled = false;
+            button.removeAttribute("aria-disabled");
+            button.classList.remove("nh-merchant-closed-action");
+          }
+        });
     };
-    update(banner.dataset.status === "open" && banner.dataset.stale !== "true");
-    banner.addEventListener("nh:merchant-status", (event) => update(event.detail.open));
+    update(
+      banner.dataset.status === "open" && banner.dataset.stale !== "true",
+      banner.dataset.canSchedule === "true",
+    );
+    banner.addEventListener("nh:merchant-status", (event) =>
+      update(event.detail.open, event.detail.canSchedule),
+    );
   }
 
   initMerchantHeaderStack() {
@@ -217,23 +272,24 @@ class MerchantStorefront {
       });
     }
 
-    $(".merchant-header-image img.scroll-to-top-link").on(
+    $("header nav .scroll-to-top-link").on(
       "click",
       function (e) {
-        $("html, body").animate(
-          {
-            scrollTop: 0,
-          },
-          200,
-        );
+        if (this.href === location.href) {
+          e.preventDefault();
+          $("html, body").animate(
+            {
+              scrollTop: 0,
+            },
+            200,
+          );
+        }
       },
     );
-    
   }
 
   bindNavigationEvents() {
     const self = this;
-
 
     // General Smooth Scroll & Manual Active Class Assignment
     $("a.category-menu-item").on("click", function (e) {
@@ -253,7 +309,7 @@ class MerchantStorefront {
       }
 
       const $target = $("#" + anchor);
-      
+
       if ($target.length) {
         self.isManualScrolling = true;
 
@@ -355,7 +411,7 @@ class MerchantStorefront {
     $(".nh-add-standard-btn")
       .off("click")
       .on("click", function () {
-        if (self.operationalStatus && !self.operationalStatus.open) return;
+        if (self.operationalStatus && !self.operationalStatus.canOrder) return;
         const btn = $(this);
         const cardQty = parseInt(
           btn.closest(".card-action").find(".nh-card-qty-input").val() || 1,
@@ -386,7 +442,11 @@ class MerchantStorefront {
         btn.closest(".card-action").find(".nh-card-qty-input").val(1);
 
         M.toast({
-          html: `<i class="fas ${self.options.toastIcon}"></i> Added (${cardQty}) ${productInfo.name} to ${self.options.toastVerb}!`,
+          html: `<i class="fas ${self.options.toastIcon}"></i> Added (${cardQty}) ${productInfo.name} to ${self.options.toastVerb}!${
+            self.operationalStatus && !self.operationalStatus.open
+              ? " The store is closed, so choose a scheduled time at checkout."
+              : ""
+          }`,
           classes: "notify-success notify-bottom",
           displayLength: 2000,
         });
@@ -396,7 +456,7 @@ class MerchantStorefront {
     $(".nh-customize-trigger")
       .off("click")
       .on("click", function () {
-        if (self.operationalStatus && !self.operationalStatus.open) return;
+        if (self.operationalStatus && !self.operationalStatus.canOrder) return;
         const btn = $(this);
         const productId = btn.data("id");
         const productName = btn.data("name");
@@ -463,7 +523,7 @@ class MerchantStorefront {
     $("#nh-modal-submit-add-to-cart")
       .off("click")
       .on("click", function () {
-        if (self.operationalStatus && !self.operationalStatus.open) {
+        if (self.operationalStatus && !self.operationalStatus.canOrder) {
           M.toast({ html: "This merchant is not currently accepting orders." });
           return;
         }

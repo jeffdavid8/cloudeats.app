@@ -612,7 +612,7 @@ input.valid:not([type]), input.valid:not([type]):focus, input.valid[type="text"]
   color: #222;
 }
 .dayMode .lcars-console {
-  background: #e5e4e1;
+  background: #fdf8f7;
   border: 4px solid #e0dcd6;
   box-shadow: 0 0 32px #ffffff;
   color: #222;

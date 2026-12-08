@@ -206,16 +206,16 @@ if ($isUserLoggedIn && $userId) {
             // Initial load
             this.loadNotifications();
 
-            // Start WebSocket connection if available
-            if (typeof WebSocketManager !== 'undefined') {
-                WebSocketManager.connect();
-                WebSocketManager.on('notification', (data) => {
-                    console.log('WebSocket notification received:', data);
+            // Start Notification Polling
+            if (typeof NotificationPoller !== 'undefined') {
+                NotificationPoller.connect();
+                NotificationPoller.on('notification', (data) => {
+                    console.log('Notification received:', data);
                     this.handleNewNotification(data);
                 });
             } else {
-                // Fallback to polling every 10 seconds
-                console.log('WebSocket not available, using polling');
+                // Fallback to polling every 10 seconds if NotificationPoller unavailable
+                console.log('NotificationPoller not available, using manual polling');
                 setInterval(() => {
                     this.updateNotificationCount();
                 }, 10000);

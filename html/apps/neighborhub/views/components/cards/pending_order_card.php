@@ -9,6 +9,7 @@ if (!defined('MB_RUNNING')) exit;
 <div class="nh-card nh-order-card"
   data-order-id="<?php echo intval($order['id']); ?>"
   data-manual-payment="<?= in_array($order['payment_method'] ?? '', ['CASH', 'EXTERNAL_CARD'], true) && empty($order['sandbox_mode']) ? 'true' : 'false' ?>"
+  data-scheduled="<?= !empty($order['scheduled_for']) ? 'true' : 'false' ?>"
   data-created-at="<?php echo $order['created_at']; ?>">
 
   <div class="nh-card-header">

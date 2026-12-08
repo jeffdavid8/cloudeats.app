@@ -226,7 +226,7 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
             </span>
             ${Number(order.sandbox_mode) === 1 ? '<span style="color: #ef6c00; font-weight: 700;">SANDBOX — NO PAYMENT COLLECTED</span>' : ''}
             <span class="card-title truncate" style="font-weight: 600; font-size: 1.15rem; margin: 0; color: #fff; width: 100%;" title="${escapeHtml(order.business_name || 'Unknown')}">
-              <a target="_blank" href="/?p=merchant_products&merchant_id=${escapeHtml(order.merchant_id || '')}" rel="noopener noreferrer">
+              <a target="_blank" href="/?app=neighborhub&p=merchant_products&merchant_id=${escapeHtml(order.merchant_id || '')}" rel="noopener noreferrer">
                 ${escapeHtml(order.business_name || 'Unknown')}
               </a>
             </span>

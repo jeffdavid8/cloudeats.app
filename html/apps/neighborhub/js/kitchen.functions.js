@@ -642,7 +642,7 @@ function parseKdsCreatedAt(createdStr) {
 }
 
 function startKdsTimers() {
-  setInterval(function() {
+  const tick = function() {
     const cards = document.querySelectorAll('.nh-order-card');
     const now = Date.now();
 
@@ -680,12 +680,23 @@ function startKdsTimers() {
       timerBadge.textContent = mins + ":" + (secs < 10 ? "0" : "") + secs;
 
       const orderId = card.getAttribute('data-order-id');
-      const isPending = card.closest('[data-orders-section="pending"]');
+      const pendingSection = card.closest('[data-orders-section="pending"]');
+      const isPending = !!pendingSection;
+      const timeoutMinutes = pendingSection && pendingSection.dataset.autoCancelMinutes !== undefined
+        ? parseInt(pendingSection.dataset.autoCancelMinutes, 10)
+        : 5;
 
-      // 🚨 AUTOMATIC TIMEOUT FAIL-SAFE (e.g., 5-minute unconfirmed threshold)
-      if (isPending && card.dataset.manualPayment !== 'true' && mins >= 5 && !autoTimedOutOrders.has(orderId)) {
+      // Unconfirmed-order timeout (merchant setting; 0 disables). Scheduled orders are exempt.
+      if (
+        isPending &&
+        timeoutMinutes > 0 &&
+        card.dataset.manualPayment !== 'true' &&
+        card.dataset.scheduled !== 'true' &&
+        mins >= timeoutMinutes &&
+        !autoTimedOutOrders.has(orderId)
+      ) {
         autoTimedOutOrders.add(orderId);
-        console.warn(`[KDS Timeout] Order #${orderId} unconfirmed for 5+ minutes. Auto-cancelling.`);
+        console.warn(`[KDS Timeout] Order #${orderId} unconfirmed for ${timeoutMinutes}+ minutes. Auto-cancelling.`);
         denyOrder(orderId, 'Auto-cancelled: Unconfirmed timeout threshold exceeded');
       }
 
@@ -701,7 +712,10 @@ function startKdsTimers() {
         timerBadge.style.color = '#fff';
       }
     });
-  }, 1000);
+  };
+
+  tick();
+  setInterval(tick, 1000);
 }
 
 

@@ -43,6 +43,7 @@ if ($this->get('view') === 'customer' && !$customer->terms_accepted_at):
    role="status"
    data-merchant-id="<?= (int)$merchant->id ?>"
    data-status="<?= htmlspecialchars($operationalStatus['status'], ENT_QUOTES, 'UTF-8') ?>"
+   data-can-schedule="<?= !empty(Merchant::canScheduleOrders($merchant)['allowed']) ? 'true' : 'false' ?>"
    class="nh-merchant-operational-status is-<?= $operationalStatus['status'] === 'open' ? 'open' : 'closed' ?><?= $operationalStatus['urgency'] ? ' is-' . htmlspecialchars($operationalStatus['urgency'], ENT_QUOTES, 'UTF-8') : '' ?>"
 >
    <span class="nh-merchant-operational-dot" aria-hidden="true"></span>
