@@ -10,11 +10,33 @@ if (!defined('MB_RUNNING')) exit;
   data-order-id="<?php echo intval($order['id']); ?>"
   data-manual-payment="<?= in_array($order['payment_method'] ?? '', ['CASH', 'EXTERNAL_CARD'], true) && empty($order['sandbox_mode']) ? 'true' : 'false' ?>"
   data-scheduled="<?= !empty($order['scheduled_for']) ? 'true' : 'false' ?>"
-  data-created-at="<?php echo $order['created_at']; ?>">
+  data-created-at="<?php echo $order['created_at']; ?>"
+  style="<?= !empty($order['scheduled_for']) ? 'border: 2px solid #ff9800; position: relative;' : '' ?>">
+
+  <?php if (!empty($order['scheduled_for'])): ?>
+  <!-- SCHEDULED ORDER INDICATOR -->
+  <div style="position: absolute; top: 8px; right: 8px; background: #ff9800; color: white; padding: 4px 8px; border-radius: 4px; font-size: 0.75rem; font-weight: bold; z-index: 10;">
+    ⏱ SCHEDULED
+  </div>
+  <?php endif; ?>
 
   <div class="nh-card-header">
-    <div style="width: 100%">
+    <div style="width: 100%; <?= !empty($order['scheduled_for']) ? 'padding-right: 100px;' : '' ?>">
       <p class="nh-order-number flow-text"><?php echo htmlspecialchars($order['order_number']); ?></p>
+      
+      <?php if (!empty($order['scheduled_for'])): ?>
+      <!-- SCHEDULED TIME DISPLAY -->
+      <div style="background: #fff3e0; padding: 8px 12px; border-radius: 4px; margin-bottom: 8px; border-left: 4px solid #ff9800;">
+        <strong style="color: #e65100;">Scheduled for:</strong>
+        <span style="color: #666;">
+          <?php 
+            $scheduledTime = new DateTime($order['scheduled_for']);
+            echo $scheduledTime->format('M d, Y @ h:i A');
+          ?>
+        </span>
+      </div>
+      <?php endif; ?>
+      
       <?php if (!empty($order['sandbox_mode'])): ?>
         <span class="nh-badge" style="background: #ef6c00; color: #fff;">SANDBOX — NO PAYMENT COLLECTED</span>
       <?php endif; ?>
