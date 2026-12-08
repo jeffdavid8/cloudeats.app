@@ -721,33 +721,43 @@ logger("Managing staff for merchant $merchant_id");
         }
         
         // Parse scheduling preference if provided
-        // A closed merchant can only receive orders for a future time when it is open
-        if (empty($schedulingPreference) || $schedulingPreference === 'asap') {
+        // A closed merchant can receive 'asap' orders (scheduled) or future times when it is open
+        if (empty($schedulingPreference)) {
           send_json_response([
             'success' => false,
             'error' => 'This merchant is currently closed. Please choose a scheduled time when they are open. ' . $canSchedule['message']
           ], 409);
         }
-        try {
-          $scheduledFor = new DateTime($schedulingPreference);
-        } catch (Exception $e) {
-          send_json_response(['success' => false, 'error' => 'Invalid scheduling time provided.'], 400);
-        }
-        $nowImmutable = new DateTimeImmutable('now');
-        $scheduledImmutable = DateTimeImmutable::createFromMutable($scheduledFor);
-        $hoursData = is_array($merchant) ? ($merchant['store_hours'] ?? []) : ($merchant->store_hours ?? []);
-        if (!class_exists('VendorHoursChecker')) {
-          $app->includeClass('VendorHoursChecker');
-        }
-        if (
-          $scheduledImmutable <= $nowImmutable
-          || $scheduledImmutable > $nowImmutable->modify('+7 days')
-          || !VendorHoursChecker::isOpen($hoursData, $scheduledImmutable)
-        ) {
-          send_json_response([
-            'success' => false,
-            'error' => 'The selected time is not available. Please choose a time when the merchant is open. ' . $canSchedule['message']
-          ], 409);
+        
+        // 'asap' orders when merchant is offline become scheduled orders
+        if ($schedulingPreference === 'asap') {
+          $scheduledReason = 'merchant_offline';
+          $scheduledFor = null; // Will be set to immediate processing when merchant comes online
+        } else {
+          // Future time specified - validate it's during merchant's open hours
+          try {
+            $scheduledFor = new DateTime($schedulingPreference);
+          } catch (Exception $e) {
+            send_json_response(['success' => false, 'error' => 'Invalid scheduling time provided.'], 400);
+          }
+          
+          // Validate scheduled time
+          $nowImmutable = new DateTimeImmutable('now');
+          $scheduledImmutable = DateTimeImmutable::createFromMutable($scheduledFor);
+          $hoursData = is_array($merchant) ? ($merchant['store_hours'] ?? []) : ($merchant->store_hours ?? []);
+          if (!class_exists('VendorHoursChecker')) {
+            $app->includeClass('VendorHoursChecker');
+          }
+          if (
+            $scheduledImmutable <= $nowImmutable
+            || $scheduledImmutable > $nowImmutable->modify('+7 days')
+            || !VendorHoursChecker::isOpen($hoursData, $scheduledImmutable)
+          ) {
+            send_json_response([
+              'success' => false,
+              'error' => 'The selected time is not available. Please choose a time when the merchant is open. ' . $canSchedule['message']
+            ], 409);
+          }
         }
       } else if (!empty($request['scheduling_preference']) && $request['scheduling_preference'] !== 'asap') {
         // Customer chose to schedule even though merchant is online (customer preference)
