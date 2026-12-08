@@ -23,7 +23,14 @@ $staffTeam = $this->get('staff_team', array());
 $pendingOrderCount = is_array($pendingOrders) ? count($pendingOrders) : 0;
 $confirmedOrderCount = is_array($confirmedOrders) ? count($confirmedOrders) : 0;
 $readyOrderCount = is_array($readyForPickupOrders) ? count($readyForPickupOrders) : 0;
-$scheduledOrderCount = is_array($scheduledOrders) ? count($scheduledOrders) : 0;  // 🌟 NEW
+$scheduledOrderCount = is_array($scheduledOrders) ? count($scheduledOrders) : 0;
+
+// 🌟 REFACTOR: Merge scheduled orders into pending confirmation queue with visual indicators
+$allPendingOrders = array_merge(
+  $pendingOrders ?? [],
+  $scheduledOrders ?? []
+);
+$totalPendingCount = count($allPendingOrders);
 
 // Helper to determine if the shop profile is online
 $rawStatus = strtolower(trim($merchant->status ?? ''));
@@ -190,34 +197,11 @@ $isShopOnline = ($rawStatus === 'active' || $rawStatus === 'online' || $rawStatu
         </div>
 
         <!-- 🌟 NEW: Scheduled Orders (Waiting for Acceptance) -->
-        <?php if ($scheduledOrderCount > 0): ?>
-          <div class="nh-content" data-orders-section="scheduled" style="margin-bottom: 2rem; border-left: 4px solid #ff9800; background: #fffbf0; padding: 1.5rem;">
-            <div class="content-inner">
-              <h3 style="margin-top: 0; margin-bottom: 1.5rem; color: #e65100;">
-                <i class="fas fa-hourglass-half" style="margin-right: 8px;"></i>Waiting for Acceptance (<span data-scheduled-count><?php echo $scheduledOrderCount; ?></span>)
-                <a id="toggle-kds-mode-scheduled"
-                  class="nh-btn btn-floating btn-large waves-effect waves-light toggle-kds-lane"
-                  data-lane="scheduled"
-                  style="background: #ff9800; margin-left: 1rem; font-weight: bold;">
-                  <i class="fas fa-expand"></i>
-                </a>
-              </h3>
-              <div data-orders-list class="nh-grid nh-grid-2" style="gap: 1.5rem;">
-                <?php if (!empty($scheduledOrders)): ?>
-                  <?php foreach ($scheduledOrders as $order): ?>
-                    <?= $order['html'] ?>
-                  <?php endforeach; ?>
-                <?php endif; ?>
-              </div>
-            </div>
-          </div>
-        <?php endif; ?>
-
-        <!-- Pending Tickets -->
+        <!-- Pending Confirmation (includes scheduled orders with visual indicators) -->
         <div class="nh-content" data-orders-section="pending" data-auto-cancel-minutes="<?php echo Merchant::getOrderAcceptTimeoutMinutes($merchant); ?>" style="margin-bottom: 2rem; border-left: 4px solid var(--status-pending-bg);">
           <div class="content-inner">
             <h3 style="margin-top: 0; margin-bottom: 1.5rem; color: var(--status-pending-text);">
-              Pending Confirmation (<span data-pending-count><?php echo $pendingOrderCount; ?></span>)
+              Pending Confirmation (<span data-pending-count><?php echo $totalPendingCount; ?></span>)
               <a id="toggle-kds-mode-pending"
                 class="nh-btn btn-floating btn-large waves-effect waves-light toggle-kds-lane"
                 data-lane="pending"
@@ -226,8 +210,8 @@ $isShopOnline = ($rawStatus === 'active' || $rawStatus === 'online' || $rawStatu
               </a>
             </h3>
             <div data-orders-list class="nh-grid nh-grid-2" style="gap: 1.5rem;">
-              <?php if (!empty($pendingOrders)): ?>
-                <?php foreach ($pendingOrders as $order): ?>
+              <?php if (!empty($allPendingOrders)): ?>
+                <?php foreach ($allPendingOrders as $order): ?>
                   <?= $order['html'] ?>
                 <?php endforeach; ?>
               <?php endif; ?>
