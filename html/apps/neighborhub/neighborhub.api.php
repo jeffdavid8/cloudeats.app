@@ -1249,10 +1249,10 @@ logger("Managing staff for merchant $merchant_id");
           send_json_response(['success' => false, 'error' => 'Order not found.'], 404);
         }
 
-        if ($order->state !== 'SCHEDULED_PENDING') {
+        if ($order['state'] !== 'SCHEDULED_PENDING') {
           send_json_response([
             'success' => false,
-            'error' => 'Order is not in SCHEDULED_PENDING state. Current state: ' . $order->state
+            'error' => 'Order is not in SCHEDULED_PENDING state. Current state: ' . $order['state']
           ], 409);
         }
 
@@ -1311,10 +1311,10 @@ logger("Managing staff for merchant $merchant_id");
           send_json_response(['success' => false, 'error' => 'Order not found.'], 404);
         }
 
-        if ($order->state !== 'SCHEDULED_PENDING') {
+        if ($order['state'] !== 'SCHEDULED_PENDING') {
           send_json_response([
             'success' => false,
-            'error' => 'Order is not in SCHEDULED_PENDING state. Current state: ' . $order->state
+            'error' => 'Order is not in SCHEDULED_PENDING state. Current state: ' . $order['state']
           ], 409);
         }
 
