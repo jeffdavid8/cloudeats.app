@@ -698,6 +698,8 @@ function neighborhub_init_admin_context(&$app)
         $readyOrders = Order::getOrdersByMerchantId($merchantId, 'READY_FOR_PICKUP', 50, 0, true, 'components/cards/ready_order_card.php');
 
         // 🌟 NEW: Get scheduled orders (waiting for merchant acceptance)
+        // Note: render() is called in getOrdersByMerchantId when $template is passed
+        // But we need items for the template, so pass includeItems=true as well
         $scheduledOrders = Order::getOrdersByMerchantId($merchantId, 'SCHEDULED_PENDING', 50, 0, true, 'components/cards/scheduled_order_card.php');
 
         $app->set('pending_orders', $pendingOrders);
