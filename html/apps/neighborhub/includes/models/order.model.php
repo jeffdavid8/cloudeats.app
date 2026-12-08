@@ -1185,7 +1185,7 @@ class Order
 
             // Validate order can be promoted
             $validation = self::canPromoteScheduledOrder($orderId);
-            if (!$validation['allowed']) {
+            if (!$validation['can_promote']) {
                 return [
                     'success' => false,
                     'error' => 'Order cannot be promoted: ' . $validation['reason'],
