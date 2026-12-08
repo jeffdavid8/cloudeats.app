@@ -201,20 +201,25 @@ function promoteScheduledOrder(orderId, buttonEl) {
     }),
     success: function(response) {
       if (response.success) {
-        showAlert('✓ Order accepted! Payment captured.', 'success');
+        M.toast({ html: '✓ Order accepted! Payment captured.', classes: 'green' });
         // Animate card removal
         card.style.opacity = '0.5';
         setTimeout(() => card.remove(), 300);
         // Refresh order list
         location.reload();
       } else {
-        showAlert('Error: ' + response.error, 'error');
+        M.toast({ html: 'Error: ' + (response.error || 'Unknown error'), classes: 'red' });
         buttons.forEach(btn => btn.disabled = false);
         loader.style.display = 'none';
       }
     },
-    error: function() {
-      showAlert('Network error', 'error');
+    error: function(xhr) {
+      let errorMsg = 'Network error';
+      try {
+        const response = JSON.parse(xhr.responseText);
+        errorMsg = response.error || errorMsg;
+      } catch (e) {}
+      M.toast({ html: errorMsg, classes: 'red' });
       buttons.forEach(btn => btn.disabled = false);
       loader.style.display = 'none';
     }
@@ -244,20 +249,25 @@ function rejectScheduledOrder(orderId, buttonEl) {
     }),
     success: function(response) {
       if (response.success) {
-        showAlert('✓ Order rejected and refunded.', 'success');
+        M.toast({ html: '✓ Order rejected and refunded.', classes: 'green' });
         // Animate card removal
         card.style.opacity = '0.5';
         setTimeout(() => card.remove(), 300);
         // Refresh order list
         location.reload();
       } else {
-        showAlert('Error: ' + response.error, 'error');
+        M.toast({ html: 'Error: ' + (response.error || 'Unknown error'), classes: 'red' });
         buttons.forEach(btn => btn.disabled = false);
         loader.style.display = 'none';
       }
     },
-    error: function() {
-      showAlert('Network error', 'error');
+    error: function(xhr) {
+      let errorMsg = 'Network error';
+      try {
+        const response = JSON.parse(xhr.responseText);
+        errorMsg = response.error || errorMsg;
+      } catch (e) {}
+      M.toast({ html: errorMsg, classes: 'red' });
       buttons.forEach(btn => btn.disabled = false);
       loader.style.display = 'none';
     }
