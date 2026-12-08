@@ -91,6 +91,13 @@ if (!empty($pendingOrder)) {
     $finalMerchantPayout = $merchantSubtotal - $appFeeCutFromMerchant;
 
     // Create the Order Record in the DB
+    $orderState = 'PENDING_CONFIRMATION';
+    
+    // 🌟 NEW: If order was scheduled (placed while merchant offline), use SCHEDULED_PENDING state
+    if (!empty($pendingOrder['merchant_is_offline'])) {
+      $orderState = 'SCHEDULED_PENDING';
+    }
+    
     $newOrderId = Order::create(
       $customerId,
       intval($merchantId),
@@ -106,9 +113,12 @@ if (!empty($pendingOrder)) {
       $merchant->address,
       $deliveryAddress,
       $deliveryNotes,
-      'PENDING_CONFIRMATION',
+      $orderState,
       $pendingOrder['stripe_payment_intent_id'] ?? null,
-      '{}',
+      json_encode([
+        'scheduled_for' => $pendingOrder['scheduled_for'] ?? null,
+        'scheduled_reason' => $pendingOrder['scheduled_reason'] ?? null,
+      ]),
       !empty($pendingOrder['sandbox_mode'])
     );
 
@@ -121,8 +131,9 @@ if (!empty($pendingOrder)) {
           'order_created',
           $actorRole,
           [
-            'order_state' => 'PENDING_CONFIRMATION',
+            'order_state' => $orderState,
             'delivery_requested' => !empty($pendingOrder['delivery_requested']),
+            'is_scheduled' => $orderState === 'SCHEDULED_PENDING',
           ],
           'order-created-' . $newOrderId,
           (int)$merchantId
