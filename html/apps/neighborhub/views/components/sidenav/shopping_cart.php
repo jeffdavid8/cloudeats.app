@@ -21,11 +21,13 @@ if (!isset($merchant->stripe_flat_fee)) {
 ?>
 <style>
   #toast-container {
-  top: auto !important;
-  bottom: 10% !important; /* Adjust percentage or pixel value as needed */
-  left: 7%;               /* Optional: adjust horizontal alignment */
-  right: auto !important;
-}
+    top: auto !important;
+    bottom: 10% !important;
+    /* Adjust percentage or pixel value as needed */
+    left: 7%;
+    /* Optional: adjust horizontal alignment */
+    right: auto !important;
+  }
 </style>
 
 <ul id="nh-shopping-cart-sidenav" class="<?= $classList ?>" style="width: 360px; padding: 0 10px; display: flex; flex-direction: column; z-index: 1001;">
@@ -400,7 +402,7 @@ if (!isset($merchant->stripe_flat_fee)) {
             NHCart.draggableMarkerInstance = L.marker([coords.lat, coords.lng], {
               draggable: true
             });
-            
+
             NHCart.draggableMarkerInstance.on('dragend', function() {
               const pos = NHCart.draggableMarkerInstance.getLatLng();
               updateStagedCoords(pos.lat, pos.lng);
@@ -412,7 +414,7 @@ if (!isset($merchant->stripe_flat_fee)) {
               });
             });
 
-            
+
             NHCart.draggableMarkerInstance.addTo(NHCart.leafletMapInstance);
 
           }
@@ -810,11 +812,14 @@ if (!isset($merchant->stripe_flat_fee)) {
           }
         },
         error: function(xhr) {
+          loading(0);
+          $('#nh-checkout-stripe-btn').removeClass('disabled').html(<?= json_encode($checkoutButtonHtml) ?>);
           const response = (xhr && xhr.responseJSON) ? xhr.responseJSON : {};
           const message = response.error || 'Network connection failure across payment channels.';
           M.toast({
             html: $('<span>').text(message).html(),
-            classes: 'red'
+            classes: 'red',
+            displayLength: 8000
           });
           $('#nh-checkout-stripe-btn').removeClass('disabled').html(<?= json_encode($checkoutButtonHtml) ?>);
           if (xhr && xhr.status === 409 && NHCart.activeMerchantId) {
@@ -822,7 +827,9 @@ if (!isset($merchant->stripe_flat_fee)) {
             mb.ajax({
               url: '?api=neighborhub&action=get_merchant_operational_status',
               method: 'POST',
-              data: JSON.stringify({merchant_id: NHCart.activeMerchantId}),
+              data: JSON.stringify({
+                merchant_id: NHCart.activeMerchantId
+              }),
             }, function(statusResponse) {
               if (statusResponse && statusResponse.success) {
                 NHCart.OrderScheduler.init(
@@ -846,17 +853,19 @@ if (!isset($merchant->stripe_flat_fee)) {
     // 🌟 NEW: Initialize order scheduler when merchant data loads
     if (typeof NHCart !== 'undefined' && NHCart.activeMerchantId) {
       // Check merchant status via API
-      mb.ajax({ 
-        url: '?api=neighborhub&action=get_merchant_operational_status', 
-        method: 'POST',
-        data: JSON.stringify({merchant_id: NHCart.activeMerchantId}),
-      }, 
+      mb.ajax({
+          url: '?api=neighborhub&action=get_merchant_operational_status',
+          method: 'POST',
+          data: JSON.stringify({
+            merchant_id: NHCart.activeMerchantId
+          }),
+        },
         function(response) {
           if (response && response.success) {
             const merchantIsOffline = response.data.status !== 'open';
             const canSchedule = response.data.can_schedule || false;
             const message = response.data.reopen_time || '';
-            
+
             // Initialize scheduler UI
             NHCart.OrderScheduler.init(merchantIsOffline, canSchedule, message);
           }
