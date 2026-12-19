@@ -19,7 +19,6 @@ if (!defined('MB_RUNNING')) exit;
                 <i class="material-icons" style="font-size: 2.5rem;">notifications</i>
                 <span>Notifications</span>
             </h1>
-            <p style="color: var(--gray-600); margin: 0;">Manage all your notifications in one place</p>
         </div>
 
         <!-- Filter Bar -->
@@ -61,13 +60,18 @@ if (!defined('MB_RUNNING')) exit;
         </div>
 
         <!-- Pagination -->
-        <div id="pagination-controls" style="display: flex; justify-content: center; align-items: center; gap: 1rem; margin-top: 2rem; display: none;">
+        <div id="pagination-controls" style="display: none; justify-content: center; align-items: center; gap: 1rem; margin-top: 2rem;">
             <button class="btn-floating btn-flat" onclick="NotificationCenter.previousPage()">
                 <i class="material-icons">chevron_left</i>
             </button>
-            <span id="pagination-info" style="min-width: 150px; text-align: center; color: var(--gray-700);">
-                Page 1 of 1
-            </span>
+            <div style="display: flex; align-items: center; gap: 0.5rem;">
+                <select id="page-selector" onchange="NotificationCenter.goToPage(parseInt(this.value))" style="padding: 0.5rem; border-radius: 4px; border: 1px solid var(--gray-300); background-color: white; color: black; cursor: pointer; min-width: 120px;">
+                    <option value="1">Page 1</option>
+                </select>
+                <span id="pagination-info" style="min-width: 100px; text-align: center; color: var(--gray-700); white-space: nowrap;">
+                    of 1
+                </span>
+            </div>
             <button class="btn-floating btn-flat" onclick="NotificationCenter.nextPage()">
                 <i class="material-icons">chevron_right</i>
             </button>
@@ -121,7 +125,7 @@ if (!defined('MB_RUNNING')) exit;
     }
 
     .notification-card {
-        background: white;
+        background-color: #06090f;
         border-radius: 8px;
         padding: 1.5rem;
         box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
@@ -130,6 +134,9 @@ if (!defined('MB_RUNNING')) exit;
         grid-template-columns: auto 1fr auto;
         gap: 1rem;
         align-items: flex-start;
+    }
+    .dayMode .notification-card {
+        background-color: white;
     }
 
     .notification-card:hover {
@@ -140,6 +147,9 @@ if (!defined('MB_RUNNING')) exit;
     .notification-card.unread {
         background-color: rgba(37, 99, 235, 0.03);
         border-left: 4px solid var(--primary-color);
+    }
+    .dayMode .notification-card.unread {
+        background-color: #e3f2fd;
     }
 
     .notification-card-icon {
@@ -237,6 +247,43 @@ if (!defined('MB_RUNNING')) exit;
         font-size: 1.1rem;
         margin: 0;
     }
+
+    /* Loading indicator on notification card */
+    .notification-card-loader {
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background-color: rgba(255, 255, 255, 0.9);
+        border-radius: 4px;
+        z-index: 10;
+    }
+
+    .nightMode .notification-card-loader {
+        background-color: rgba(0, 0, 0, 0.7);
+    }
+
+    .notification-loader-spinner {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 2rem;
+        color: var(--primary-color);
+        animation: spin 1.5s linear infinite;
+    }
+
+    .notification-loader-spinner i {
+        font-size: 2rem;
+    }
+
+    @keyframes spin {
+        0% { transform: rotate(0deg); }
+        100% { transform: rotate(360deg); }
+    }
 </style>
 
 <script>
@@ -249,25 +296,125 @@ if (!defined('MB_RUNNING')) exit;
         limit: 10,
         totalNotifications: 0,
         totalPages: 1,
+        allNotifications: [], // Store all loaded notifications for reference
 
         /**
          * Initialize notification center
          */
         init: function() {
-            console.log('Initializing NotificationCenter');
+            //console.log('Initializing NotificationCenter');
             this.loadNotifications();
 
-            // Setup Notification Polling listener for real-time updates
-            if (typeof NotificationPoller !== 'undefined') {
-                NotificationPoller.connect();
-                NotificationPoller.on('notification', (data) => {
-                    console.log('Notification received in center:', data);
-                    this.loadNotifications();
-                });
-            } else {
-                // Fallback: poll every 15 seconds
-                setInterval(() => this.loadNotifications(), 15000);
+            // Listen to SystemStatePoller for real-time customer notification updates
+            if (window.systemStatePoller) {
+                //[Neighborhub] NotificationCenter: Listening to SystemStatePoller');
+                // Store reference to this controller for polling callback
+                window.systemStatePoller.notificationCenterController = this;
             }
+        },
+
+        /**
+         * Handle new notification from polling system
+         * Called by SystemStatePoller when new notification detected
+         */
+        onPolledNotification: function(notification) {
+            //[Neighborhub] NotificationCenter: Received polled notification:', notification);
+            
+            // Only auto-add if viewing "All" filter to avoid confusing pagination
+            if (this.currentFilter !== 'all') {
+                //[Neighborhub] NotificationCenter: Skipping - filter is not "all"');
+                return;
+            }
+
+            // Don't add if already on this page (avoid duplicates)
+            if (this.currentPage !== 1) {
+                //[Neighborhub] NotificationCenter: Skipping - not on first page');
+                return;
+            }
+
+            //[Neighborhub] NotificationCenter: Adding polled notification to top of list');
+            this.prependNotification(notification);
+        },
+
+        /**
+         * Prepend a notification to the top of the list
+         * Used for real-time polling updates
+         */
+        prependNotification: function(notification) {
+            const container = document.getElementById('notifications-list');
+            if (!container) return;
+
+            const icon = this.getIconForType(notification.notification_type);
+            const time = this.formatDateTime(notification.created_at);
+            const notifHtml = `
+                <div class="notification-card ${notification.status === 'unread' ? 'unread' : ''}" data-notification-id="${notification.id}">
+                    <div class="notification-card-icon" style="color: ${this.getColorForPriority(notification.priority)};">
+                        <i class="material-icons">${icon}</i>
+                    </div>
+
+                    <div class="notification-card-content">
+                        <div class="notification-card-title">${this.escapeHtml(notification.title)}</div>
+                        <div class="notification-card-message">${this.escapeHtml(notification.message)}</div>
+                        <div class="notification-card-metadata">
+                            <span>
+                                <i class="material-icons" style="font-size: 0.95rem;">schedule</i>
+                                ${time}
+                            </span>
+                            <span style="text-transform: capitalize; padding: 0.25rem 0.5rem; background-color: var(--gray-100); border-radius: 3px;">
+                                ${notification.status}
+                            </span>
+                            ${notification.priority !== 'normal' ? `
+                                <span style="text-transform: capitalize; color: ${this.getColorForPriority(notification.priority)};">
+                                    <i class="material-icons" style="font-size: 0.95rem;">flag</i>
+                                    ${notification.priority}
+                                </span>
+                            ` : ''}
+                        </div>
+                    </div>
+
+                    <div class="notification-card-actions">
+                        ${notification.status === 'unread' ? `
+                            <button onclick="NotificationCenter.markAsRead(${notification.id})" 
+                                    title="Mark as read">
+                                <i class="material-icons">done</i>
+                            </button>
+                        ` : ''}
+                        ${notification.action_url ? `
+                            <button onclick="window.location.href = '${notification.action_url}'" 
+                                    title="Open">
+                                <i class="material-icons">arrow_forward</i>
+                            </button>
+                        ` : ''}
+                        ${notification.status !== 'dismissed' ? `
+                            <button onclick="NotificationCenter.dismiss(${notification.id})" 
+                                    title="Dismiss">
+                                <i class="material-icons">close</i>
+                            </button>
+                        ` : ''}
+                        <button class="danger" onclick="NotificationCenter.delete(${notification.id})" 
+                                title="Delete permanently">
+                            <i class="material-icons">delete</i>
+                        </button>
+                    </div>
+                </div>
+            `;
+
+            // Check if list is currently showing empty state
+            const emptyState = container.querySelector('.empty-state-container');
+            if (emptyState) {
+                container.innerHTML = notifHtml;
+            } else {
+                // Prepend to existing list
+                const firstCard = container.querySelector('.notification-card');
+                if (firstCard) {
+                    firstCard.insertAdjacentHTML('beforebegin', notifHtml);
+                } else {
+                    container.innerHTML = notifHtml;
+                }
+            }
+
+            // Update unread count
+            this.updateUnreadCount();
         },
 
         /**
@@ -280,13 +427,19 @@ if (!defined('MB_RUNNING')) exit;
             mb.ajax({
                 url: '/?api=neighborhub&action=get_notifications',
                 type: 'POST',
-                data: {
+                data: JSON.stringify({
                     status: this.currentFilter,
                     limit: this.limit,
                     offset: (this.currentPage - 1) * this.limit
-                },
+                }),
                 success: (response) => {
                     if (response.success && response.data) {
+                        // Update pagination with total count from API BEFORE rendering
+                        if (response.total_count !== undefined) {
+                            this.totalNotifications = response.total_count;
+                            this.totalPages = Math.ceil(this.totalNotifications / this.limit);
+                        }
+
                         this.renderNotifications(response.data);
 
                         // Update unread count in filter button
@@ -335,9 +488,10 @@ if (!defined('MB_RUNNING')) exit;
                 this.renderEmpty();
                 return;
             }
-
             let html = '';
+            const notificationIds = [];
             notifications.forEach((notif) => {
+                notificationIds.push(notif.id);
                 const icon = this.getIconForType(notif.notification_type);
                 const time = this.formatDateTime(notif.created_at);
                 const priorityClass = this.getPriorityClass(notif.priority);
@@ -397,6 +551,12 @@ if (!defined('MB_RUNNING')) exit;
             });
 
             container.innerHTML = html;
+            
+            // Sync polling system with rendered notifications to prevent duplicate prepends
+            if (window.systemStatePoller) {
+                window.systemStatePoller.lastCustomerNotificationIds = notificationIds.slice(0, 5);
+            }
+            
             this.updatePaginationControls(notifications.length);
         },
 
@@ -435,15 +595,27 @@ if (!defined('MB_RUNNING')) exit;
          * Mark notification as read
          */
         markAsRead: function(notificationId) {
+            const card = document.querySelector(`[data-notification-id="${notificationId}"]`);
+            if (card) {
+                this.showCardLoading(card);
+            }
+
             mb.ajax({
                 url: '/?api=neighborhub&action=mark_notification_read',
                 type: 'POST',
-                data: {
+                data: JSON.stringify({
                     notification_id: notificationId
-                },
+                }),
                 success: (response) => {
                     if (response.success) {
                         this.loadNotifications();
+                    } else if (card) {
+                        this.hideCardLoading(card);
+                    }
+                },
+                error: () => {
+                    if (card) {
+                        this.hideCardLoading(card);
                     }
                 }
             });
@@ -470,15 +642,27 @@ if (!defined('MB_RUNNING')) exit;
          * Dismiss notification
          */
         dismiss: function(notificationId) {
+            const card = document.querySelector(`[data-notification-id="${notificationId}"]`);
+            if (card) {
+                this.showCardLoading(card);
+            }
+
             mb.ajax({
                 url: '/?api=neighborhub&action=dismiss_notification',
                 type: 'POST',
-                data: {
+                data: JSON.stringify({
                     notification_id: notificationId
-                },
+                }),
                 success: (response) => {
                     if (response.success) {
                         this.loadNotifications();
+                    } else if (card) {
+                        this.hideCardLoading(card);
+                    }
+                },
+                error: () => {
+                    if (card) {
+                        this.hideCardLoading(card);
                     }
                 }
             });
@@ -490,15 +674,27 @@ if (!defined('MB_RUNNING')) exit;
         delete: function(notificationId) {
             if (!confirm('Delete this notification permanently?')) return;
 
+            const card = document.querySelector(`[data-notification-id="${notificationId}"]`);
+            if (card) {
+                this.showCardLoading(card);
+            }
+
             mb.ajax({
                 url: '/?api=neighborhub&action=delete_notification',
                 type: 'POST',
-                data: {
+                data: JSON.stringify({
                     notification_id: notificationId
-                },
+                }),
                 success: (response) => {
                     if (response.success) {
                         this.loadNotifications();
+                    } else if (card) {
+                        this.hideCardLoading(card);
+                    }
+                },
+                error: () => {
+                    if (card) {
+                        this.hideCardLoading(card);
                     }
                 }
             });
@@ -549,18 +745,66 @@ if (!defined('MB_RUNNING')) exit;
             // Can be enhanced with actual total count from API
             const controls = document.getElementById('pagination-controls');
             const info = document.getElementById('pagination-info');
+            const selector = document.getElementById('page-selector');
 
             if (controls && info) {
                 if (itemCount >= this.limit) {
                     controls.style.display = 'flex';
-                    info.textContent = `Page ${this.currentPage}`;
+                    info.textContent = `of ${this.totalPages || this.currentPage}`;
+                    
+                    // Update page selector dropdown
+                    if (selector) {
+                        this.updatePageSelector();
+                    }
                 } else if (this.currentPage > 1) {
                     controls.style.display = 'flex';
-                    info.textContent = `Page ${this.currentPage}`;
+                    info.textContent = `of ${this.totalPages || this.currentPage}`;
+                    
+                    // Update page selector dropdown
+                    if (selector) {
+                        this.updatePageSelector();
+                    }
                 } else {
                     controls.style.display = 'none';
                 }
             }
+        },
+
+        /**
+         * Update the page selector dropdown with all available pages
+         */
+        updatePageSelector: function() {
+            const selector = document.getElementById('page-selector');
+            if (!selector) return;
+
+            // Calculate total pages based on totalPages or current page
+            const totalPages = this.totalPages || Math.max(this.currentPage, 1);
+
+            // Build options
+            let optionsHtml = '';
+            for (let i = 1; i <= totalPages; i++) {
+                optionsHtml += `<option value="${i}" ${i === this.currentPage ? 'selected' : ''}>Page ${i}</option>`;
+            }
+
+            selector.innerHTML = optionsHtml;
+            selector.value = this.currentPage;
+        },
+
+        /**
+         * Go to a specific page
+         */
+        goToPage: function(pageNumber) {
+            if (pageNumber < 1) {
+                pageNumber = 1;
+            }
+
+            const totalPages = this.totalPages || this.currentPage;
+            if (pageNumber > totalPages) {
+                pageNumber = totalPages;
+            }
+
+            this.currentPage = pageNumber;
+            this.loadNotifications();
         },
 
         /**
@@ -639,8 +883,68 @@ if (!defined('MB_RUNNING')) exit;
             const div = document.createElement('div');
             div.textContent = text;
             return div.innerHTML;
+        },
+
+        /**
+         * Show loading indicator on notification card
+         */
+        showCardLoading: function(card) {
+            if (!card) return;
+
+            // Disable all buttons on the card
+            const buttons = card.querySelectorAll('button');
+            buttons.forEach(btn => {
+                btn.disabled = true;
+                btn.style.opacity = '0.5';
+            });
+
+            // Create loading overlay
+            const loader = document.createElement('div');
+            loader.className = 'notification-card-loader';
+            loader.innerHTML = `
+                <div class="notification-loader-spinner">
+                    <i class="material-icons">hourglass_empty</i>
+                </div>
+            `;
+
+            // Add overlay to card
+            const actions = card.querySelector('.notification-card-actions');
+            if (actions) {
+                actions.appendChild(loader);
+            } else {
+                card.appendChild(loader);
+            }
+
+            card.style.opacity = '0.7';
+            card.dataset.loading = 'true';
+        },
+
+        /**
+         * Hide loading indicator on notification card
+         */
+        hideCardLoading: function(card) {
+            if (!card) return;
+
+            // Remove loading overlay
+            const loader = card.querySelector('.notification-card-loader');
+            if (loader) {
+                loader.remove();
+            }
+
+            // Re-enable all buttons on the card
+            const buttons = card.querySelectorAll('button');
+            buttons.forEach(btn => {
+                btn.disabled = false;
+                btn.style.opacity = '1';
+            });
+
+            card.style.opacity = '1';
+            card.dataset.loading = 'false';
         }
     };
+
+    // Expose globally for polling system access
+    window.NotificationCenter = NotificationCenter;
 
     // Initialize on document ready
     if (document.readyState === 'loading') {
