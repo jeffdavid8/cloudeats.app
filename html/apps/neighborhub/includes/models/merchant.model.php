@@ -5,12 +5,33 @@ if (!defined('MB_RUNNING')) exit;
  * Neighborhub Merchant Model
  * Handles merchant profile management, staff relationships, and product catalog operations.
  * All database operations use prepared statements with PDO for security.
- * 
+ *
  * 
  */
 
 class Merchant
 {
+    /**
+     * Merchant model instance
+     * @var int $id Merchant ID
+     * @var int $user_id User ID
+     * @var string $business_name Business name
+     * @var string $description Description
+     * @var string $address Address
+     * @var string $city City
+     * @var string $state State
+     * @var string $zip_code Zip code
+     * @var string $phone Phone number
+     * @var string $image_url Image URL
+     * @var string $status Operational status
+     * @var string $website Website URL
+     * @var string $facebook Facebook URL 
+     * @var string $type Merchant type
+     * @var string $meta Merchant meta data
+     * @var string $created_at Creation timestamp
+     * @var string $updated_at Update timestamp
+     * @var string $gallery Gallery images
+     */
     // 🗂️ STANDARD PROPERTIES
     public $id;
     public $user_id;
@@ -248,7 +269,7 @@ class Merchant
      * Get merchant profile by ID
      * @param int $merchantId
      * @param string $format Supports 'array' or 'object'
-     * @return array|Merchant|null
+     * @return object|Merchant|null
      */
     public static function getMerchantById($merchantId, $format = 'object')
     {
@@ -372,6 +393,19 @@ class Merchant
             error_log("Merchant::getProductsCatalog Error: " . $e->getMessage());
             return array();
         }
+    }
+
+    /**
+     * Get all of the merchants that a user has the owner relationship with
+     * @param int $userId
+     * @return array
+     */
+    public static function getAllUserMerchants($userId)
+    {
+        $db = App::getInstance()->db;
+        $stmt = $db->prepare("SELECT * FROM neighborhub_merchants WHERE id IN (SELECT merchant_id FROM neighborhub_merchant_users WHERE user_id = ? AND staff_role = 'owner')");
+        $stmt->execute([$userId]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
     /**
@@ -1067,6 +1101,14 @@ class Merchant
             error_log("Merchant::getStaffRelations Error: " . $e->getMessage());
             return array();
         }
+    }
+
+    public function userIsOwner($userId)
+    {
+        $db = App::getInstance()->db;
+        $stmt = $db->prepare("SELECT staff_role FROM neighborhub_merchant_users WHERE merchant_id = ? AND user_id = ? LIMIT 1");
+        $stmt->execute([$this->id, $userId]);
+        return $stmt->fetchColumn() === 'owner';
     }
 
     /**

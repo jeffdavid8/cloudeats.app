@@ -470,11 +470,42 @@ function json_read_file($json_file)
 
 function logger($message='[NA]', $level = 'info')
 {
+  if (is_string($message)) {
+    $messageStr = $message;
+  } elseif (is_numeric($message) || is_bool($message)) {
+    $messageStr = (string)$message;
+  } elseif (is_array($message)) {
+    $messageStr = json_encode($message, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR);
+    if (!$messageStr) {
+      $messageStr = print_r($message, true);
+    }
+  } elseif (is_object($message)) {
+    $messageStr = get_class($message) . ' Object';
+  } else {
+    $messageStr = print_r($message, true);
+  }
+
+  // Get backtrace - backtrace[0] is the logger() call site with the correct file/line
+  $backtrace = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS);
+  $caller = $backtrace[0] ?? [];
+  
+  $file = basename($caller['file'] ?? 'unknown');
+  $line = $caller['line'] ?? '?';
+  $function = $caller['function'] ?? '?';
+  $class = $caller['class'] ?? '';
+  
+  if ($class) {
+    $location = "{$class}::{$function}() - {$file}:{$line}";
+  } else {
+    $location = "{$function}() - {$file}:{$line}";
+  }
+
   $formattedMessage = sprintf(
-    "[%s] [%s]: %s\n",
+    "[%s] [%s] [%s]:\n%s",
     date('Y-m-d H:i:s'),
     strtoupper($level),
-    print_r($message, true)
+    $location,
+    $messageStr
   );
 
   error_log($formattedMessage);

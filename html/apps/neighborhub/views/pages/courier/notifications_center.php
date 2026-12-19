@@ -53,6 +53,24 @@ $courier = $this->get('courier');
             </div>
         </div>
 
+        <!-- Top Pagination -->
+        <div id="pagination-controls-top" style="display: none; justify-content: center; align-items: center; gap: 1rem; margin-bottom: 2rem;">
+            <button class="btn-floating btn-flat" onclick="CourierNotificationCenter.previousPage()">
+                <i class="material-icons">chevron_left</i>
+            </button>
+            <div style="display: flex; align-items: center; gap: 0.5rem;">
+                <select id="page-selector-top" onchange="CourierNotificationCenter.goToPage(parseInt(this.value))" style="padding: 0.5rem; border-radius: 4px; border: 1px solid var(--gray-300); background-color: white; color: black; cursor: pointer; min-width: 120px;">
+                    <option value="1">Page 1</option>
+                </select>
+                <span id="pagination-info-top" style="min-width: 100px; text-align: center; color: var(--gray-700); white-space: nowrap;">
+                    of 1
+                </span>
+            </div>
+            <button class="btn-floating btn-flat" onclick="CourierNotificationCenter.nextPage()">
+                <i class="material-icons">chevron_right</i>
+            </button>
+        </div>
+
         <!-- Notifications List -->
         <div id="notifications-list" style="display: grid; gap: 1rem;">
             <!-- Loading State -->
@@ -62,7 +80,7 @@ $courier = $this->get('courier');
             </div>
         </div>
 
-        <!-- Pagination -->
+        <!-- Bottom Pagination -->
         <div id="pagination-controls" style="display: none; justify-content: center; align-items: center; gap: 1rem; margin-top: 2rem;">
             <button class="btn-floating btn-flat" onclick="CourierNotificationCenter.previousPage()">
                 <i class="material-icons">chevron_left</i>
@@ -778,29 +796,48 @@ $courier = $this->get('courier');
                 this.totalPages = Math.max(this.currentPage + 1, Math.ceil(this.totalNotifications / this.limit));
             }
 
-            const paginationInfo = document.getElementById('pagination-info');
-            const selector = document.getElementById('page-selector');
+            const paginationInfoTop = document.getElementById('pagination-info-top');
+            const paginationInfoBottom = document.getElementById('pagination-info');
+            const selectorTop = document.getElementById('page-selector-top');
+            const selectorBottom = document.getElementById('page-selector');
             
-            if (paginationInfo) {
-                paginationInfo.textContent = `of ${Math.max(1, this.totalPages)}`;
+            const pageText = `of ${Math.max(1, this.totalPages)}`;
+            if (paginationInfoTop) {
+                paginationInfoTop.textContent = pageText;
+            }
+            if (paginationInfoBottom) {
+                paginationInfoBottom.textContent = pageText;
             }
 
-            if (selector) {
-                this.updatePageSelector();
+            if (selectorTop) {
+                this.updatePageSelector(selectorTop);
+            }
+            if (selectorBottom) {
+                this.updatePageSelector(selectorBottom);
             }
 
-            const paginationControls = document.getElementById('pagination-controls');
-            if (paginationControls) {
-                paginationControls.style.display = this.totalPages > 1 ? 'flex' : 'none';
+            const paginationControlsTop = document.getElementById('pagination-controls-top');
+            const paginationControlsBottom = document.getElementById('pagination-controls');
+            if (paginationControlsTop) {
+                paginationControlsTop.style.display = this.totalPages > 1 ? 'flex' : 'none';
+            }
+            if (paginationControlsBottom) {
+                paginationControlsBottom.style.display = this.totalPages > 1 ? 'flex' : 'none';
             }
         },
 
         /**
          * Update the page selector dropdown with all available pages
          */
-        updatePageSelector: function() {
-            const selector = document.getElementById('page-selector');
-            if (!selector) return;
+        updatePageSelector: function(selector) {
+            // If no selector passed, update both
+            if (!selector) {
+                const selectorTop = document.getElementById('page-selector-top');
+                const selectorBottom = document.getElementById('page-selector');
+                if (selectorTop) this.updatePageSelector(selectorTop);
+                if (selectorBottom) this.updatePageSelector(selectorBottom);
+                return;
+            }
 
             // Build options
             let optionsHtml = '';

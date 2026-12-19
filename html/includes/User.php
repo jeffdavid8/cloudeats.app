@@ -1,5 +1,18 @@
 <?php
-
+/**
+ * User class
+ * Represents a user in the system
+ *   var $id User ID
+ *   var $username Username
+ *   var $email Email
+ *   var $role User role
+ *   var $is_admin Admin flag
+ *   var $active Active status
+ *   var $picture Profile picture
+ *   var $oauth_provider OAuth provider
+ *   var $oauth_providers OAuth providers list
+ *   var $stripe_connect_id Stripe Connect ID 
+ */
 class User
 {
     public $id;

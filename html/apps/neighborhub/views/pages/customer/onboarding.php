@@ -26,9 +26,9 @@ if (!defined('MB_RUNNING')) exit;
     <div class="ce-hero-container relative z-10">
       <div class="my-cloudeats-link" style="">
         <?
-        $dashboard_url = '/?app=neighborhub&view=customer&p=dashboard';
+        $dashboard_url = ($this->user) ? '/?app=neighborhub&view=customer&p=dashboard' : '/?app=neighborhub&view=public&p=dashboard';
         ?>
-        <a href="<?= ($this->user) ? $dashboard_url : '/?p=login&return=' . rawurlencode($dashboard_url) ?>" class="btn waves-effect waves-light">My <span class="brand-cloud">Cloud</span><span class="brand-eats">Eats</span><span class="brand-extension">.app</span></a>
+        <a href="<?= $dashboard_url ?>" class="btn waves-effect waves-light">My <span class="brand-cloud">Cloud</span><span class="brand-eats">Eats</span><span class="brand-extension">.app</span></a>
       </div>
 
       <div class="ce-hero-copy">

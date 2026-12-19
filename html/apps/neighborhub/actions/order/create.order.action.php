@@ -1,41 +1,9 @@
 <?
 if (!defined('MB_RUNNING')) exit;
 
-function decompressOrderMetadata($jsonPayload)
-{
-  // 1. Decode the compressed JSON back to an associative array
-  $compressed = (is_string($jsonPayload)) ? json_decode($jsonPayload, true) : $jsonPayload;
 
-  // 2. Check if the compressor triggered the size safety fallback
-  if (!$compressed || isset($compressed['warn'])) {
-    return ['error' => 'Payload was truncated or invalid due to size limits.'];
-  }
-
-  $decompressedCart = [];
-
-  foreach ($compressed as $item) {
-    // Map the compressed keys back to their original descriptive keys
-    $decompressedItem = [
-      'product_id' => $item['i'] ?? null,
-      'quantity'   => $item['q'] ?? 1,
-      'customizations' => [
-        'doneness'          => $item['c']['d'] ?? null,
-        'free_toppings'     => $item['c']['f'] ?? [],
-        'premium_additions' => $item['c']['p'] ?? [],
-        'size'              => $item['c']['s'] ?? null,
-        'crust'             => $item['c']['cr'] ?? null,
-        'toppings'          => $item['c']['t'] ?? [],
-      ]
-    ];
-
-    // Context note: The original array structure was grouped by merchant ID: 
-    // $cartData[$merchantId] = [$item1, $item2].
-    // If your application requires grouping, swap 'all_items' with the actual merchant ID lookup.
-    $decompressedCart['all_items'][] = $decompressedItem;
-  }
-
-  return $decompressedCart;
-}
+$app = $this;
+$app->includeModel('order');
 
 $sessionKey = get_var('session_key');
 $pendingOrder = $sessionKey && isset($_SESSION[$sessionKey]) && is_array($_SESSION[$sessionKey])
@@ -56,10 +24,9 @@ if (!$merchant) {
   session_notify('We could not verify the merchant for this checkout. Please contact support before trying again.', 'error');
   return;
 }
-//$pendingOrder['merchant_package'] = decompressOrderMetadata($pendingOrder['merchant_package']);
 //echo '<pre class="debugger-info">' . print_r($pendingOrder, true) . '</pre>';
 if (!empty($pendingOrder)) {
-  $app = $this;
+
   App::getInstance('vault')->includeModel('vault');
 
   $db = $app->db;
@@ -98,29 +65,58 @@ if (!empty($pendingOrder)) {
       $orderState = 'SCHEDULED_PENDING';
     }
     
-    $newOrderId = Order::create(
-      $customerId,
-      intval($merchantId),
-      $lineItems,
-      $merchantSubtotal,
-      $pendingOrder['processing_fee'],
-      $pendingOrder['platform_fee'],
-      $pendingOrder['delivery_requested'],
-      $deliveryFee,
-      $pendingOrder['tips'],
-      $pendingOrder['sales_tax'],
-      $pendingOrder['total_amount'],
-      $merchant->address,
-      $deliveryAddress,
-      $deliveryNotes,
-      $orderState,
-      $pendingOrder['stripe_payment_intent_id'] ?? null,
-      json_encode([
-        'scheduled_for' => $pendingOrder['scheduled_for'] ?? null,
-        'scheduled_reason' => $pendingOrder['scheduled_reason'] ?? null,
-      ]),
-      !empty($pendingOrder['sandbox_mode'])
-    );
+    // 🌟 FIX: Use createScheduled() for scheduled orders instead of storing in meta
+    if ($orderState === 'SCHEDULED_PENDING') {
+      $newOrderId = Order::createScheduled(
+        $customerId,                                                             // $customerId
+        intval($merchantId),                                                     // $merchantId
+        $lineItems,                                                              // $itemsArray
+        $merchantSubtotal,                                                       // $subtotal
+        $pendingOrder['processing_fee'],                                         // $processingFee
+        $pendingOrder['platform_fee'],                                           // $platformFee
+        $pendingOrder['delivery_requested'],                                     // $deliveryRequested
+        $deliveryFee,                                                            // $deliveryFee
+        $pendingOrder['tips'],                                                   // $tips
+        $pendingOrder['sales_tax'],                                              // $salesTax
+        $pendingOrder['total_amount'],                                           // $totalAmount
+        $merchant->address,                                                      // $pickupAddress
+        $deliveryAddress,                                                        // $deliveryAddress
+        $deliveryNotes,                                                          // $notes
+        $pendingOrder['scheduled_for'] ?? null,                                  // $scheduledFor
+        $pendingOrder['scheduled_reason'] ?? 'merchant_offline',                 // $scheduledReason
+        $pendingOrder['stripe_payment_intent_id'] ?? null,                       // $stripePaymentIntentId
+        json_encode([                                                            // $meta
+          'delivery_location' => $pendingOrder['delivery_location'] ?? null,
+          'merchants_coordinates' => $pendingOrder['merchants_coordinates'] ?? null,
+        ]),
+        !empty($pendingOrder['sandbox_mode'])                                    // $sandboxMode
+      );
+    } else {
+      // Regular immediate order
+      $newOrderId = Order::create(
+        $customerId,
+        intval($merchantId),
+        $lineItems,
+        $merchantSubtotal,
+        $pendingOrder['processing_fee'],
+        $pendingOrder['platform_fee'],
+        $pendingOrder['delivery_requested'],
+        $deliveryFee,
+        $pendingOrder['tips'],
+        $pendingOrder['sales_tax'],
+        $pendingOrder['total_amount'],
+        $merchant->address,
+        $deliveryAddress,
+        $deliveryNotes,
+        $orderState,
+        $pendingOrder['stripe_payment_intent_id'] ?? null,
+        json_encode([
+          'delivery_location' => $pendingOrder['delivery_location'] ?? null,
+          'merchants_coordinates' => $pendingOrder['merchants_coordinates'] ?? null,
+        ]),
+        !empty($pendingOrder['sandbox_mode'])
+      );
+    }
 
     if ($newOrderId) {
       try {

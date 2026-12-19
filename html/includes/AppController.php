@@ -108,6 +108,16 @@ class AppController
     private function handleAuthentication()
     {
         $config = $this->getAppConfig();
+        $page = get_var('p', '');
+
+        if ($page === 'login') {
+            // redirect to dashboard if already logged in
+            if ($this->isUserLoggedIn()) {
+                session_notify('Already logged in', 'info');
+                header('Location: ?neighborhub&p=dashboard', true, 302);
+                exit();
+            }
+        };
 
         // Check if app requires any authentication
         if ($config['requires_auth'] ?? false) {
@@ -121,7 +131,8 @@ class AppController
         // Check if app requires admin privileges
         if ($config['requires_admin'] ?? false) {
             if (!$this->isUserAdmin()) {
-                header('Location: ?p=dashboard&msg=' . urlencode('Administrator permissions are required to access that page.'), true, 302);
+                session_notify( 'Administrator permissions are required to access that page.', 'error');
+                header('Location: ?app=neighborhub&p=dashboard', true, 302);
                 exit();
             }
         }

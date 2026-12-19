@@ -159,6 +159,35 @@ if (file_exists(__DIR__ . '/../html/apps/neighborhub/includes/classes/assetmanag
     require_once __DIR__ . '/../html/apps/neighborhub/includes/classes/assetmanager.class.php';
 }
 
+// Load NotificationService class
+if (file_exists(__DIR__ . '/../html/apps/neighborhub/includes/classes/NotificationService.class.php')) {
+    require_once __DIR__ . '/../html/apps/neighborhub/includes/classes/NotificationService.class.php';
+}
+
+// Load Neighborhub model files for testing
+$neighborhubModelsDir = __DIR__ . '/../html/apps/neighborhub/includes/models';
+if (file_exists($neighborhubModelsDir)) {
+    $modelFiles = [
+        'notification.model.php',
+        'merchant.model.php',
+        'customer.model.php',
+        'order.model.php',
+        'menu.model.php',
+        'menucategory.model.php',
+        'menuitem.model.php',
+        'product.model.php',
+        'courier.model.php',
+        'merchantstorefront.model.php'
+    ];
+    
+    foreach ($modelFiles as $modelFile) {
+        $filePath = $neighborhubModelsDir . '/' . $modelFile;
+        if (file_exists($filePath)) {
+            require_once $filePath;
+        }
+    }
+}
+
 // Set up database on App singleton
 $db = initTestDatabase();
 App::getInstance()->db = $db;

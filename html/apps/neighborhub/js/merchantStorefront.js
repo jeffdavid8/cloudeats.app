@@ -9,7 +9,7 @@ class MerchantStorefront {
         cartSidenavId: "#nh-shopping-cart-sidenav",
         toastIcon: "fa-check-circle",
         toastVerb: "basket",
-        checkoutReturnUrl: "",
+        checkoutReturnUrl: mb.user.length ? "/?app=neighborhub&view=customer&p=dashboard" : "?app=neighborhub&view=public&p=dashboard",
       },
       options,
     );

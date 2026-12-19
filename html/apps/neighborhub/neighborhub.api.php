@@ -66,6 +66,7 @@ if (!in_array($action, array(
   'register_customer',
   'verify_registration',
   'get_unread_notification_count',
+  'get_system_state',
 ))) {
   if (!isset($_SESSION['user']) || empty($_SESSION['user']['id'])) {
     http_response_code(401);
@@ -86,6 +87,15 @@ try {
   switch ($action) {
     case 'register_customer':
       handle_register_customer($request);
+      break;
+    case 'update_customer_settings':
+      handle_update_customer_settings(array_merge($_POST, $decodedJson));
+      break;
+    case 'get_customer_delivery_locations':
+      handle_customer_delivery_locations([], false);
+      break;
+    case 'update_customer_delivery_locations':
+      handle_customer_delivery_locations(array_merge($_POST, $decodedJson), true);
       break;
     case 'verify_registration':
       handle_verify_registration($request);
@@ -526,10 +536,10 @@ try {
 
     case 'manage_staff_members':
       authenticate_user($request);
-logger($request);
+
       $merchant_id = intval($request['merchant_id'] ?? 0);
       ensure_merchant_access($request['user_id'], $merchant_id, ['owner']);
-logger("Managing staff for merchant $merchant_id");
+
       $staff_action = $request['staff_action'] ?? '';
       $db = App::getInstance('neighborhub')->db;
 
@@ -674,13 +684,13 @@ logger("Managing staff for merchant $merchant_id");
       $app->includeModel('order');
       $app->includeModel('menu');
       $results = array();
+
       $checkout_return_url = (!empty($request['return_url']))
         ? $request['return_url']
         : config('base_url') . '/?app=neighborhub&view=customer&p=dashboard';
       $checkout_cancel_url = (!empty($request['cancel_url']))
         ? $request['cancel_url']
         : config('base_url') . '/?app=neighborhub&view=customer&p=dashboard';
-
       $basket = $request['basket'] ?? null;
       if (!$basket || empty($basket['items'])) {
         http_response_code(400);
@@ -1056,7 +1066,9 @@ logger("Managing staff for merchant $merchant_id");
         ];
 
         if ($sandboxMode) {
-          $checkoutUrl = '/?app=neighborhub&view=customer&p=dashboard&action=checkout_success&session_key=' . rawurlencode($return_key);
+
+          $checkoutUrl = ($app->user) ? '/?app=neighborhub&view=customer&p=dashboard&action=checkout_success&session_key=' . rawurlencode($return_key) 
+            : '/?app=neighborhub&view=public&p=dashboard&action=checkout_success&session_key=' . rawurlencode($return_key);
         } else {
           \Stripe\Stripe::setApiKey($stripe_key);
 
@@ -1169,30 +1181,29 @@ logger("Managing staff for merchant $merchant_id");
           
           if ($isScheduled) {
             // 🌟 Use createScheduled() for offline merchant orders
-            // Extract all the necessary fields from pendingOrder
             $newOrderId = Order::createScheduled(
-              customer_id: $customerId,
-              merchantId: intval($merchantId),
-              itemsArray: $lineItems,
-              subtotal: $merchantSubtotal,
-              processingFee: floatval($pendingOrder['processing_fee'] ?? 0),
-              platformFee: floatval($pendingOrder['platform_fee'] ?? 0),
-              deliveryRequested: intval($pendingOrder['delivery_requested'] ?? 0),
-              deliveryFee: floatval($pendingOrder['delivery_fee'] ?? 0),
-              tips: floatval($pendingOrder['tips'] ?? 0),
-              salesTax: floatval($pendingOrder['sales_tax'] ?? 0),
-              totalAmount: floatval($pendingOrder['total_amount'] ?? 0),
-              pickupAddress: null,  // For now, merchant pickup
-              deliveryAddress: $pendingOrder['delivery_requested'] ? $pendingOrder['delivery_location']['address'] : null,
-              notes: $pendingOrder['delivery_location']['notes'] ?? '',
-              scheduledFor: $pendingOrder['scheduled_for'],
-              scheduledReason: $pendingOrder['scheduled_reason'] ?? 'merchant_offline',
-              stripePaymentIntentId: $_REQUEST['payment_intent_id'] ?? null,  // Will be set later
-              meta: json_encode([
+              $customerId,                                                       // $customerId
+              intval($merchantId),                                               // $merchantId
+              $lineItems,                                                        // $itemsArray
+              $merchantSubtotal,                                                 // $subtotal
+              floatval($pendingOrder['processing_fee'] ?? 0),                   // $processingFee
+              floatval($pendingOrder['platform_fee'] ?? 0),                     // $platformFee
+              intval($pendingOrder['delivery_requested'] ?? 0),                 // $deliveryRequested
+              floatval($pendingOrder['delivery_fee'] ?? 0),                     // $deliveryFee
+              floatval($pendingOrder['tips'] ?? 0),                             // $tips
+              floatval($pendingOrder['sales_tax'] ?? 0),                        // $salesTax
+              floatval($pendingOrder['total_amount'] ?? 0),                     // $totalAmount
+              null,                                                              // $pickupAddress (merchant pickup for now)
+              $pendingOrder['delivery_requested'] ? $pendingOrder['delivery_location']['address'] : null,  // $deliveryAddress
+              $pendingOrder['delivery_location']['notes'] ?? '',                // $notes
+              $pendingOrder['scheduled_for'],                                   // $scheduledFor
+              $pendingOrder['scheduled_reason'] ?? 'merchant_offline',          // $scheduledReason
+              $_REQUEST['payment_intent_id'] ?? null,                           // $stripePaymentIntentId
+              json_encode([                                                      // $meta
                 'delivery_location' => $pendingOrder['delivery_location'] ?? null,
                 'merchants_coordinates' => $pendingOrder['merchants_coordinates'] ?? null,
               ]),
-              sandboxMode: intval($pendingOrder['sandbox_mode'] ?? 0)
+              intval($pendingOrder['sandbox_mode'] ?? 0)                        // $sandboxMode
             );
           } else {
             // Regular immediate order
@@ -1220,6 +1231,18 @@ logger("Managing staff for merchant $merchant_id");
         }
 
         $db->commit();
+        
+        // 🔔 Send notification for scheduled orders
+        if (!empty($pendingOrder['merchant_is_offline'])) {
+          try {
+            $app->includeClass('NotificationService');
+            NotificationService::notifyMerchantScheduledOrderPlaced($merchantId, $newOrderId, $customerId);
+          } catch (Throwable $e) {
+            error_log('Failed to send scheduled order notification: ' . $e->getMessage());
+            // Don't fail the checkout if notification fails
+          }
+        }
+        
         unset($_SESSION['nh_pending_checkout']);
 
         echo json_encode([
@@ -1296,7 +1319,9 @@ logger("Managing staff for merchant $merchant_id");
     case 'cancel_scheduled_order':
       $app = App::getInstance('neighborhub');
       $db = $app->db;
+      $app->includeModel('customer');
       $app->includeModel('order');
+      $app->includeModel('notification');
       
       try {
         $orderId = intval($request['order_id'] ?? 0);
@@ -1945,18 +1970,34 @@ logger("Managing staff for merchant $merchant_id");
       $app->includeModel('notification');
       
       try {
-        $userId = $_SESSION['user']['id'] ?? 0;
         $userType = $request['user_type'] ?? 'customer'; // 'merchant' or 'customer'
+        
+        // For merchant notifications, use merchant_id; for customer, use user_id
+        if ($userType === 'merchant') {
+          $recipientId = intval($request['merchant_id'] ?? 0);
+          if ($recipientId === 0) {
+            throw new Exception('merchant_id is required for merchant notifications');
+          }
+        } else {
+          $recipientId = $_SESSION['user']['id'] ?? 0;
+        }
+        
         $status = $request['status'] ?? 'unread'; // 'unread', 'read', 'dismissed', 'all'
         $limit = intval($request['limit'] ?? 50);
         $offset = intval($request['offset'] ?? 0);
+                
+        $notifications = Notification::getForUser($recipientId, $userType, $status, $limit, $offset);
         
-        $notifications = Notification::getForUser($userId, $userType, $status, $limit, $offset);
+        // Get total counts
+        $unreadCount = Notification::getUnreadCount($recipientId, $userType);
+        $totalCount = Notification::getCountByStatus($recipientId, $userType, $status);
         
         send_json_response([
           'success' => true,
           'data' => $notifications,
-          'count' => count($notifications)
+          'count' => count($notifications),
+          'total_count' => $totalCount,
+          'unread_count' => $unreadCount
         ]);
       } catch (Exception $e) {
         error_log("get_notifications error: " . $e->getMessage());
@@ -1973,10 +2014,19 @@ logger("Managing staff for merchant $merchant_id");
       $app->includeModel('notification');
       
       try {
-        $userId = $_SESSION['user']['id'] ?? 0;
         $userType = $request['user_type'] ?? 'customer';
         
-        $count = Notification::getUnreadCount($userId, $userType);
+        // For merchant notifications, use merchant_id; for customer, use user_id
+        if ($userType === 'merchant') {
+          $recipientId = intval($request['merchant_id'] ?? 0);
+          if ($recipientId === 0) {
+            throw new Exception('merchant_id is required for merchant notifications');
+          }
+        } else {
+          $recipientId = $_SESSION['user']['id'] ?? 0;
+        }
+        
+        $count = Notification::getUnreadCount($recipientId, $userType);
         
         send_json_response([
           'success' => true,
@@ -2114,6 +2164,10 @@ logger("Managing staff for merchant $merchant_id");
       handle_websocket_broadcast($request);
       break;
 
+    case 'get_system_state':
+      handle_get_system_state($request);
+      break;
+
     default:
       http_response_code(404);
       exit(json_encode(array(
@@ -2130,6 +2184,160 @@ logger("Managing staff for merchant $merchant_id");
   )));
 }
 
+
+function handle_update_customer_settings(array $data): void
+{
+  if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+    send_json_response(['success' => false, 'error' => 'POST is required.'], 405);
+  }
+  if (!isset($data['display_name'], $data['phone']) || !is_string($data['display_name']) || !is_string($data['phone'])) {
+    send_json_response(['success' => false, 'error' => 'Please provide a valid display name and phone number.'], 400);
+  }
+
+  $displayName = trim($data['display_name']);
+  $phone = trim($data['phone']);
+  if (preg_match('/\A.{0,255}\z/us', $displayName) !== 1 || preg_match('/\A.{0,50}\z/us', $phone) !== 1) {
+    send_json_response(['success' => false, 'error' => 'The display name or phone number is invalid or too long.'], 400);
+  }
+
+  $app = App::getInstance('neighborhub');
+  $app->includeModel('customer');
+  $customer = Customer::getCustomerByUserId((int)$_SESSION['user']['id']);
+  if (!$customer) {
+    send_json_response(['success' => false, 'error' => 'Your customer record could not be found.'], 404);
+  }
+
+  $result = Customer::update($customer->id, ['display_name' => $displayName, 'phone' => $phone]);
+  if (empty($result['success'])) {
+    send_json_response(['success' => false, 'error' => 'Could not save your customer record. Please try again.'], 500);
+  }
+  send_json_response(['success' => true, 'message' => 'Customer record saved.']);
+}
+
+function handle_customer_delivery_locations(array $data, bool $write): void
+{
+  if (($_SERVER['REQUEST_METHOD'] ?? '') !== ($write ? 'POST' : 'GET')) {
+    send_json_response(['success' => false, 'error' => $write ? 'POST is required.' : 'GET is required.'], 405);
+  }
+  if ($write && !validate_csrf_request()) {
+    send_json_response(['success' => false, 'error' => 'Invalid security token.'], 403);
+  }
+
+  $app = App::getInstance('neighborhub');
+  $app->includeModel('customer');
+  $userId = (int)$_SESSION['user']['id'];
+  $customer = Customer::getCustomerByUserId($userId, 'array');
+  if (!$customer) {
+    send_json_response(['success' => false, 'error' => 'Your customer record could not be found.'], 404);
+  }
+
+  $stored = $customer['delivery_locations'];
+  $locations = $stored === null ? null : json_decode($stored);
+  if ($stored !== null && json_last_error() !== JSON_ERROR_NONE) {
+    error_log('Invalid customer delivery locations for customer ' . $customer['id']);
+    send_json_response(['success' => false, 'error' => 'Your saved locations could not be read.'], 500);
+  }
+  if ($locations === null || (is_object($locations) && count(get_object_vars($locations)) === 0)) {
+    $locations = [];
+  }
+  if (!is_array($locations)) {
+    error_log('Unexpected customer delivery locations format for customer ' . $customer['id']);
+    send_json_response(['success' => false, 'error' => 'Your saved locations have an unsupported format.'], 500);
+  }
+
+  $version = hash('sha256', (string)$stored);
+  header('Cache-Control: no-store');
+  if (!$write) {
+    send_json_response(['success' => true, 'locations' => $locations, 'version' => $version]);
+  }
+  if (!is_string($data['version'] ?? null) || !hash_equals($version, $data['version'])) {
+    send_json_response(['success' => false, 'error' => 'Your saved locations changed. Refresh the list and try again.'], 409);
+  }
+  $operation = $data['operation'] ?? null;
+  if (!in_array($operation, ['add', 'edit', 'remove', 'default'], true)) {
+    send_json_response(['success' => false, 'error' => 'Invalid location operation.'], 400);
+  }
+  if ($operation !== 'add') {
+    $index = $data['index'] ?? null;
+    if (!is_int($index) || !array_key_exists($index, $locations)) {
+      send_json_response(['success' => false, 'error' => 'The selected location was not found.'], 400);
+    }
+  }
+  if ($operation === 'default') {
+    $entry = $locations[$index];
+    if (!is_object($entry) || !is_string($entry->address ?? null) || trim($entry->address) === ''
+      || !is_numeric($entry->latitude ?? null) || !is_numeric($entry->longitude ?? null)
+      || !is_finite((float)$entry->latitude) || !is_finite((float)$entry->longitude)
+      || (float)$entry->latitude < -90 || (float)$entry->latitude > 90
+      || (float)$entry->longitude < -180 || (float)$entry->longitude > 180) {
+      send_json_response(['success' => false, 'error' => 'Add an address and map pin before making this location the default.'], 400);
+    }
+  }
+  if ($operation === 'add' || $operation === 'edit') {
+    $location = $data['location'] ?? null;
+    if (!is_array($location) || !is_string($location['address'] ?? null) || !is_string($location['delivery_notes'] ?? null)) {
+      send_json_response(['success' => false, 'error' => 'Enter a valid address and delivery notes.'], 400);
+    }
+    $address = trim($location['address']);
+    $notes = trim($location['delivery_notes']);
+    $lat = $location['latitude'] ?? null;
+    $lng = $location['longitude'] ?? null;
+    if (preg_match('/\A.{1,1000}\z/us', $address) !== 1 || preg_match('/\A.{0,5000}\z/us', $notes) !== 1
+      || !is_numeric($lat) || !is_numeric($lng) || !is_finite((float)$lat) || !is_finite((float)$lng)
+      || (float)$lat < -90 || (float)$lat > 90 || (float)$lng < -180 || (float)$lng > 180) {
+      send_json_response(['success' => false, 'error' => 'Enter a valid address, notes, and map location.'], 400);
+    }
+    if ($operation === 'edit' && !is_object($locations[$index])) {
+      send_json_response(['success' => false, 'error' => 'This location cannot be edited.'], 400);
+    }
+    $entry = $operation === 'edit' ? $locations[$index] : new stdClass();
+    $entry->address = $address;
+    $entry->latitude = (string)$lat;
+    $entry->longitude = (string)$lng;
+    $entry->delivery_notes = $notes;
+    if ($operation === 'add') {
+      array_unshift($locations, $entry);
+    } else {
+      $locations[$index] = $entry;
+    }
+  } elseif ($operation === 'remove') {
+    array_splice($locations, $index, 1);
+  } elseif ($index !== 0) {
+    $entry = $locations[$index];
+    array_splice($locations, $index, 1);
+    array_unshift($locations, $entry);
+  }
+
+  $encoded = json_encode($locations, JSON_THROW_ON_ERROR);
+  if ($encoded === $stored) {
+    send_json_response(['success' => true, 'locations' => $locations, 'version' => $version]);
+  }
+  $comparison = $app->db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql'
+    ? 'BINARY CAST(delivery_locations AS CHAR) = BINARY ?'
+    : 'CAST(delivery_locations AS BLOB) = CAST(? AS BLOB)';
+  $where = $stored === null ? 'delivery_locations IS NULL' : $comparison;
+  $params = [$encoded, $customer['id'], $userId];
+  if ($stored !== null) $params[] = $stored;
+  $stmt = $app->db->prepare("UPDATE neighborhub_customers SET delivery_locations = ?, updated_at = NOW() WHERE id = ? AND user_id = ? AND $where");
+  if (!$stmt->execute($params)) {
+    error_log('Unable to update delivery locations for customer ' . $customer['id']);
+    send_json_response(['success' => false, 'error' => 'Could not save your delivery locations.'], 500);
+  }
+  if ($stmt->rowCount() === 0) {
+    send_json_response(['success' => false, 'error' => 'Your saved locations changed. Refresh the list and try again.'], 409);
+  }
+  // Reload the database's JSON serialization for the next concurrency token.
+  $updated = Customer::getCustomerByUserId($userId, 'array');
+  if (!$updated) {
+    send_json_response(['success' => false, 'error' => 'Saved locations could not be reloaded.'], 500);
+  }
+  $updatedLocations = json_decode($updated['delivery_locations']);
+  if (!is_array($updatedLocations)) {
+    error_log('Unable to reload delivery locations for customer ' . $customer['id']);
+    send_json_response(['success' => false, 'error' => 'Saved locations could not be reloaded.'], 500);
+  }
+  send_json_response(['success' => true, 'locations' => $updatedLocations, 'version' => hash('sha256', (string)$updated['delivery_locations'])]);
+}
 
 
 function handle_get_merchant_operational_status(array $request): void
@@ -5622,5 +5830,127 @@ function handle_websocket_broadcast(array $request): void
     // Log but don't fail - polling is fallback
     error_log("WebSocket broadcast error (OK - polling fallback): " . $e->getMessage());
     send_json_response(['success' => true, 'message' => 'Polling mode active']);
+  }
+}
+
+/**
+ * Handle get_system_state API request
+ * 
+ * Returns unified system state including:
+ * - Notifications (unread count + recent items)
+ * - Alerts/banners
+ * - User/merchant online status
+ * - And other extensible system-level datasets
+ */
+function handle_get_system_state(array $request): void {
+  $app = App::getInstance('neighborhub');
+  $db = $app->db;
+  
+  try {
+    $systemState = [];
+
+    // Get user ID from session (always available if logged in)
+    $userId = $_SESSION['user']['id'] ?? intval($request['user_id'] ?? 0);
+    if (!$userId) {
+      throw new Exception('User is not logged in');
+    }
+
+    $app->includeModel('notification');
+
+    // 1. Get notifications - Return customer, merchant, and courier in single response
+    $systemState['notifications'] = [
+      'customer' => [],
+      'merchant' => [],
+      'courier' => []
+    ];
+
+    // Get customer notifications for this user
+    $customerUnreadCount = Notification::getUnreadCount($userId, 'customer');
+    $stmt = $db->prepare("
+      SELECT id, title, message, status, read_at, created_at, notification_type, priority, action_url
+      FROM neighborhub_notifications
+      WHERE recipient_id = ? AND recipient_type = 'customer'
+      ORDER BY created_at DESC, id DESC
+      LIMIT 5
+    ");
+    $stmt->execute([$userId]);
+    $customerNotifications = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    
+    $systemState['notifications']['customer'] = [
+      'unreadCount' => $customerUnreadCount,
+      'items' => $customerNotifications
+    ];
+
+    // Get merchant notifications if merchant_id is provided
+    $merchantId = intval($request['merchant_id'] ?? 0);
+    if ($merchantId) {
+      $merchantUnreadCount = Notification::getUnreadCount($merchantId, 'merchant');
+      $stmt = $db->prepare("
+        SELECT id, title, message, status, read_at, created_at, notification_type, priority, action_url
+        FROM neighborhub_notifications
+        WHERE recipient_id = ? AND recipient_type = 'merchant'
+        ORDER BY created_at DESC, id DESC
+        LIMIT 5
+      ");
+      $stmt->execute([$merchantId]);
+      $merchantNotifications = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+      
+      $systemState['notifications']['merchant'] = [
+        'unreadCount' => $merchantUnreadCount,
+        'items' => $merchantNotifications
+      ];
+    }
+
+    // Get courier notifications if courier_id is provided
+    $courierId = intval($request['courier_id'] ?? 0);
+    if ($courierId) {
+      $courierUnreadCount = Notification::getUnreadCount($courierId, 'courier');
+      $stmt = $db->prepare("
+        SELECT id, title, message, status, read_at, created_at, notification_type, priority, action_url
+        FROM neighborhub_notifications
+        WHERE recipient_id = ? AND recipient_type = 'courier'
+        ORDER BY created_at DESC, id DESC
+        LIMIT 5
+      ");
+      $stmt->execute([$courierId]);
+      $courierNotifications = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+      
+      $systemState['notifications']['courier'] = [
+        'unreadCount' => $courierUnreadCount,
+        'items' => $courierNotifications
+      ];
+    }
+
+    // 2. Get alerts (can be expanded later with system-wide alerts)
+    $systemState['alerts'] = [
+      'count' => 0,
+      'items' => []
+    ];
+
+    // 3. Get status info
+    $systemState['userStatus'] = [
+      'online' => true // Assume online if polling
+    ];
+
+    // Add merchant status if merchant_id provided
+    if ($merchantId) {
+      $app->includeModel('merchant');
+      $merchant = \Merchant::getMerchantById($merchantId);
+      
+      $systemState['merchantStatus'] = [
+        'online' => $merchant && $merchant->status === 'active' ? true : false,
+        'mode' => $merchant && isset($merchant->operational_mode) ? $merchant->operational_mode : 'idle'
+      ];
+    }
+
+    send_json_response([
+      'success' => true,
+      'timestamp' => date('Y-m-d\TH:i:s\Z'),
+      'systemState' => $systemState
+    ]);
+
+  } catch (Exception $e) {
+    error_log("get_system_state error: " . $e->getMessage());
+    send_json_response(['success' => false, 'error' => $e->getMessage()], 400);
   }
 }

@@ -11,11 +11,10 @@ $operationalStatus = null;
 if (
    $merchant
    && !empty($merchant->id)
-   && class_exists('Merchant')
 ) {
    $operationalStatus = Merchant::getOperationalStatus($merchant);
 }
-if ($this->get('view') === 'customer' && !$customer->terms_accepted_at):
+if (empty($customer->terms_accepted_at)):
 ?>
 <div id="nh-terms-banner">
       <div class="nh-terms-banner-content" style="display: flex; align-items: center; justify-content: center; gap: 0.5rem;">
@@ -81,3 +80,44 @@ if ($this->get('view') === 'customer' && !$customer->terms_accepted_at):
    <? render('components/sidenav/merchant_menu.php'); ?>
 </ul>
 <?php endif; ?>
+
+<!-- Courier Sidenav -->
+<ul id="courier-slide-out" class="sidenav right-aligned" aria-label="Courier navigation" style="width: 320px; z-index: 1001;">
+    <!-- Sidenav Close Button -->
+    <li style="text-align: right; padding: 1rem;">
+        <a href="#!" class="courier-sidenav-close" title="Close menu">
+            <i class="material-icons" style="color: var(--gray-600);">close</i>
+        </a>
+    </li>
+
+    <!-- Courier Dashboard Link -->
+    <li style="border-bottom: 1px solid var(--gray-200);">
+        <a href="#" id="courier-dashboard-link" title="Go to Courier Dashboard" style="color: var(--primary-color); font-weight: 600; padding: 1rem;">
+            <i class="material-icons left">local_shipping</i> Courier Dashboard
+        </a>
+    </li>
+
+    <!-- Notifications Section Header -->
+    <li style="padding: 1rem 1rem 0.5rem; border-bottom: 1px solid var(--gray-200);">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+            <span style="font-weight: 600; color: var(--gray-700); font-size: 0.9rem; text-transform: uppercase;">Notifications</span>
+            <a href="#" id="courier-view-all-notifications" title="View all notifications" style="font-size: 0.75rem; color: var(--primary-color); font-weight: 600;">View All</a>
+        </div>
+    </li>
+
+    <!-- Notifications List Container -->
+    <li style="max-height: 400px; overflow-y: auto;">
+        <ul id="courier-notifications-preview" style="padding: 0; margin: 0;">
+            <!-- Notifications will be loaded here -->
+            <li style="padding: 1rem; text-align: center; color: var(--gray-500);">
+                <i class="material-icons" style="font-size: 2rem; opacity: 0.5;">notifications_none</i>
+                <p style="font-size: 0.85rem; margin: 0.5rem 0 0 0;">No notifications</p>
+            </li>
+        </ul>
+    </li>
+
+    <!-- Sidenav Footer -->
+    <li style="border-top: 1px solid var(--gray-200); padding: 1rem; text-align: center;">
+        <small style="color: var(--gray-500);">Last updated: <span id="courier-sidenav-last-update">now</span></small>
+    </li>
+</ul>

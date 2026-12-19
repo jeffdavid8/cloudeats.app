@@ -50,6 +50,24 @@ if (!defined('MB_RUNNING')) exit;
             </div>
         </div>
 
+        <!-- Top Pagination -->
+        <div id="pagination-controls-top" style="display: none; justify-content: center; align-items: center; gap: 1rem; margin-bottom: 2rem;">
+            <button class="btn-floating btn-flat" onclick="NotificationCenter.previousPage()">
+                <i class="material-icons">chevron_left</i>
+            </button>
+            <div style="display: flex; align-items: center; gap: 0.5rem;">
+                <select id="page-selector-top" onchange="NotificationCenter.goToPage(parseInt(this.value))" style="padding: 0.5rem; border-radius: 4px; border: 1px solid var(--gray-300); background-color: white; color: black; cursor: pointer; min-width: 120px;">
+                    <option value="1">Page 1</option>
+                </select>
+                <span id="pagination-info-top" style="min-width: 100px; text-align: center; color: var(--gray-700); white-space: nowrap;">
+                    of 1
+                </span>
+            </div>
+            <button class="btn-floating btn-flat" onclick="NotificationCenter.nextPage()">
+                <i class="material-icons">chevron_right</i>
+            </button>
+        </div>
+
         <!-- Notifications List -->
         <div id="notifications-list" style="display: grid; gap: 1rem;">
             <!-- Loading State -->
@@ -59,7 +77,7 @@ if (!defined('MB_RUNNING')) exit;
             </div>
         </div>
 
-        <!-- Pagination -->
+        <!-- Bottom Pagination -->
         <div id="pagination-controls" style="display: none; justify-content: center; align-items: center; gap: 1rem; margin-top: 2rem;">
             <button class="btn-floating btn-flat" onclick="NotificationCenter.previousPage()">
                 <i class="material-icons">chevron_left</i>
@@ -743,29 +761,30 @@ if (!defined('MB_RUNNING')) exit;
         updatePaginationControls: function(itemCount) {
             // For now, simple pagination based on limit
             // Can be enhanced with actual total count from API
-            const controls = document.getElementById('pagination-controls');
-            const info = document.getElementById('pagination-info');
-            const selector = document.getElementById('page-selector');
+            const controlsTop = document.getElementById('pagination-controls-top');
+            const controlsBottom = document.getElementById('pagination-controls');
+            const infoTop = document.getElementById('pagination-info-top');
+            const infoBottom = document.getElementById('pagination-info');
+            const selectorTop = document.getElementById('page-selector-top');
+            const selectorBottom = document.getElementById('page-selector');
 
-            if (controls && info) {
-                if (itemCount >= this.limit) {
-                    controls.style.display = 'flex';
-                    info.textContent = `of ${this.totalPages || this.currentPage}`;
+            if (controlsBottom && infoBottom) {
+                const shouldShow = itemCount >= this.limit || this.currentPage > 1;
+                
+                if (shouldShow) {
+                    if (controlsTop) controlsTop.style.display = 'flex';
+                    controlsBottom.style.display = 'flex';
                     
-                    // Update page selector dropdown
-                    if (selector) {
-                        this.updatePageSelector();
-                    }
-                } else if (this.currentPage > 1) {
-                    controls.style.display = 'flex';
-                    info.textContent = `of ${this.totalPages || this.currentPage}`;
+                    const pageText = `of ${this.totalPages || this.currentPage}`;
+                    if (infoTop) infoTop.textContent = pageText;
+                    infoBottom.textContent = pageText;
                     
-                    // Update page selector dropdown
-                    if (selector) {
-                        this.updatePageSelector();
-                    }
+                    // Update page selector dropdowns
+                    if (selectorTop) this.updatePageSelector(selectorTop);
+                    if (selectorBottom) this.updatePageSelector(selectorBottom);
                 } else {
-                    controls.style.display = 'none';
+                    if (controlsTop) controlsTop.style.display = 'none';
+                    controlsBottom.style.display = 'none';
                 }
             }
         },
@@ -773,9 +792,15 @@ if (!defined('MB_RUNNING')) exit;
         /**
          * Update the page selector dropdown with all available pages
          */
-        updatePageSelector: function() {
-            const selector = document.getElementById('page-selector');
-            if (!selector) return;
+        updatePageSelector: function(selector) {
+            // If no selector passed, update both
+            if (!selector) {
+                const selectorTop = document.getElementById('page-selector-top');
+                const selectorBottom = document.getElementById('page-selector');
+                if (selectorTop) this.updatePageSelector(selectorTop);
+                if (selectorBottom) this.updatePageSelector(selectorBottom);
+                return;
+            }
 
             // Calculate total pages based on totalPages or current page
             const totalPages = this.totalPages || Math.max(this.currentPage, 1);

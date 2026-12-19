@@ -51,7 +51,8 @@ mb.registerComponent(
         constrainWidth: false,
         coverTrigger: false,
         alignment: "right",
-        autoTrigger: true, 
+        autoTrigger: true,
+        closeOnClick: false,
       });
 
       mb.log("User dropdown initialized:", instance);

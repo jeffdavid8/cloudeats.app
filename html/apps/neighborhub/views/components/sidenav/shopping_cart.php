@@ -11,6 +11,10 @@ $checkoutButtonHtml = !empty($merchant->sandbox_mode)
   : 'Checkout with Stripe <i class="fas fa-credit-card right"></i>';
 //error_log(print_r($merchant, true));
 $customer = $this->get('customer');
+$hasSavedLocations = !empty($this->user->id) && is_object($customer)
+  && (int)($customer->user_id ?? 0) === (int)$this->user->id;
+$defaultLocation = (!$hasSavedLocations && !empty($customer->delivery_locations[0]) && is_array($customer->delivery_locations[0]))
+  ? $customer->delivery_locations[0] : [];
 
 if (!isset($merchant->stripe_percent_fee)) {
   $merchant->stripe_percent_fee = floatval(getenv('STRIPE_FEE_PERCENT'));
@@ -72,15 +76,32 @@ if (!isset($merchant->stripe_flat_fee)) {
 
       <div id="nh-cart-delivery-fields" style="display: none; margin-top: 10px;">
 
+        <? if ($hasSavedLocations): ?>
+        <div class="input-field" style="margin: 12px 0;">
+          <label for="nh-cart-location-select" style="position: static; transform: none; display: block;">Saved delivery addresses</label>
+          <select id="nh-cart-location-select" class="browser-default" disabled>
+            <option value="">Loading saved addresses...</option>
+          </select>
+          <p id="nh-cart-location-message" role="status" aria-live="polite"></p>
+          <div style="display: flex; align-items: center; gap: 4px;">
+            <button type="button" id="nh-cart-location-edit" class="btn-flat waves-effect" title="Edit selected address and map pin" aria-label="Edit selected address and map pin" style="padding: 0 12px;" disabled><i class="fas fa-map-marker-alt" aria-hidden="true"></i></button>
+            <button type="button" id="nh-cart-verify-location-btn" class="btn-flat waves-effect" title="Add delivery address" aria-label="Add delivery address" style="padding: 0 12px;" disabled><i class="fas fa-plus" aria-hidden="true"></i></button>
+            <button type="button" id="nh-cart-location-remove" class="btn-flat waves-effect" title="Remove selected address" aria-label="Remove selected address" style="padding: 0 12px;" disabled><i class="fas fa-trash" aria-hidden="true"></i></button>
+            <button type="button" id="nh-cart-location-refresh" class="btn-flat waves-effect" title="Refresh addresses" aria-label="Refresh addresses" style="padding: 0 12px;"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
+          </div>
+        </div>
+        <? else: ?>
         <div class="input-field" style="margin: 12px 0 0 0;">
-          <i class="fas fa-map-marker-alt prefix" style="font-size: 1.1rem; top: 10px;"></i>
+          <button type="button" class="btn-flat waves-effect prefix" title="Set delivery address and map pin" aria-label="Set delivery address and map pin" onclick="NHCart.verifyLocation()" style="padding: 0; top: 0;"><i class="fas fa-map-marker-alt" aria-hidden="true"></i></button>
           <button type="button" id="nh-cart-verify-location-btn" class="btn-small teal accent-4 waves-effect waves-light" style="width: auto; margin-left: 3rem; border-radius: 4px; height: 36px; line-height: 36px; font-weight:600;">Set Delivery Address & Pin
           </button>
         </div>
+        <? endif; ?>
 
         <div id="nh-cart-delivery-summary-box" style="margin-top: 10px; font-size: 13px; display: none; padding: 8px; border-radius: 4px; border: 1px solid #3f3e3e;">
-          <strong>Delivery To:</strong> <span id="nh-summary-address-text" class="grey-text text-darken-2"></span><br>
+          <strong>Delivering To:</strong> <span id="nh-summary-address-text" class="grey-text text-darken-2"></span><br>
           <span style="font-size:11px; color:#9e9e9e; font-family:monospace;" id="nh-summary-coords-text"></span>
+          <div id="nh-summary-distance-message" class="red-text" role="status"></div>
         </div>
 
         <div class="input-field" style="margin: 12px 0 0 0;">
@@ -88,9 +109,9 @@ if (!isset($merchant->stripe_flat_fee)) {
           <input id="nh-cart-notes-input" type="text" placeholder="Apartment #, gate code, instructions..." style="margin-bottom: 0; height: 2.5rem; font-size: 13px;">
         </div>
 
-        <input type="hidden" id="nh-cart-address-string" value="<?= (!empty($customer->delivery_locations)) ? $customer->delivery_locations[0]['address'] : '' ?>">
-        <input type="hidden" id="nh-cart-lat" value="<?= (!empty($customer->delivery_locations)) ? $customer->delivery_locations[0]['latitude'] : '' ?>">
-        <input type="hidden" id="nh-cart-lon" value="<?= (!empty($customer->delivery_locations)) ? $customer->delivery_locations[0]['longitude'] : '' ?>">
+        <input type="hidden" id="nh-cart-address-string" value="<?= htmlspecialchars((string)($defaultLocation['address'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
+        <input type="hidden" id="nh-cart-lat" value="<?= htmlspecialchars((string)($defaultLocation['latitude'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
+        <input type="hidden" id="nh-cart-lon" value="<?= htmlspecialchars((string)($defaultLocation['longitude'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
 
       </div>
 
@@ -181,6 +202,8 @@ if (!isset($merchant->stripe_flat_fee)) {
     </button>
   </div>
 </ul>
+
+<? if ($hasSavedLocations) render('components/modals/customer_location_modal.php'); ?>
 
 <script>
   /**
@@ -741,6 +764,11 @@ if (!isset($merchant->stripe_flat_fee)) {
       const lngVal = $('#nh-cart-lon').val();
 
       if (!NHCart.deliveryDisabled && isDeliveryRequested) {
+        if ($('#nh-cart-location-select').length && (!window.CustomerLocationManager
+          || !CustomerLocationManager.getState().ready || CustomerLocationManager.getState().busy)) {
+          M.toast({ html: 'Please wait for your saved addresses or refresh the address list.' });
+          return;
+        }
         if (!deliveryAddress.trim()) {
           M.toast({
             html: '❌ Please provide an address for home delivery.'
@@ -748,33 +776,24 @@ if (!isset($merchant->stripe_flat_fee)) {
           $('#nh-modal-search-address').focus();
           return;
         }
-
-        // ============================================================================
-        // FRONTEND RADIUS GUARD ENGINE INTERCEPTOR
-        // ============================================================================
-        // Check if global merchant positioning lookup metrics are available on the window scope
-        if (latVal && lngVal && typeof allMerchantsLookupList !== 'undefined') {
-
-          // Scan for distance violations (Maximum 15 miles restriction)
-          const blockedMerchants = NHCart.getIneligibleDeliveryMerchants(latVal, lngVal);
-
-          if (blockedMerchants.length > 0) {
-            const problematicNames = blockedMerchants.map(m => `${m.name} (${m.distance} mi)`).join(', ');
-
-            Swal.fire({
-              title: 'Out of Delivery Range',
-              text: `The following kitchens are located too far from your address for delivery: ${problematicNames}. Please select an alternate address, or switch to Store Pickup.`,
-              icon: 'error',
-              confirmButtonText: 'Understood'
-            });
-            return; // Halt checkout process immediately
-          }
+        const location = NHCart.getDeliveryLocationStatus();
+        if (location.state === 'missing') {
+          M.toast({ html: 'Please select an address with a valid map pin.' });
+          return;
+        }
+        if (location.state === 'unavailable') {
+          M.toast({ html: 'Unable to validate delivery distance for this merchant. Please try again later.' });
+          return;
+        }
+        if (location.state === 'out_of_range') {
+          M.toast({ html: `This address is outside the ${location.maxDistance} mile delivery range. Please select another address or switch to Store Pickup.` });
+          return;
         }
       }
 
       //$(this).addClass('disabled').html('Preparing Secure Checkout <i class="fas fa-circle-notch fa-spin right"></i>');
 
-      loading(5);
+      loading(1);
 
       // Build out combined parameters payload object dictionary
       const checkoutOptions = {
@@ -893,3 +912,6 @@ if (!isset($merchant->stripe_flat_fee)) {
 
   });
 </script>
+<? if ($hasSavedLocations): ?>
+<script src="/apps/neighborhub/js/cart-delivery-locations.js?v=<?= (int)filemtime(__DIR__ . '/../../../js/cart-delivery-locations.js') ?>"></script>
+<? endif; ?>

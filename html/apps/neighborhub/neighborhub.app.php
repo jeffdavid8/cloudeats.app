@@ -86,6 +86,7 @@ function neighborhub_init(&$app)
   $app->includeModel('menucategory'); // Include class if using custom loader
   $app->includeModel('menuitem'); // Include class if using custom loader
   $app->includeModel('product');
+  $app->includeClass('NotificationService');
   $app->includeModel('notification'); // Phase 2: Notification system
 
   //$landing_page = ((get_var('view', 'customer') === 'customer') && !$customer) ? 'onboarding' : 'dashboard';
@@ -143,7 +144,10 @@ function neighborhub_init(&$app)
 
     case 'admin':
       if (!$app->user->is_admin) {
-        die("Access denied: Admin privileges required.");
+
+        session_notify('Access denied: Admin only', 'error');
+        header('Location: ?p=login&return=' . rawurlencode('?app=neighborhub&view=admin&p=' . $page), true, 302);
+        exit;
       }
       $scripts = array(
         'apps/neighborhub/js/gallery_manager.js',
@@ -188,6 +192,23 @@ function neighborhub_init(&$app)
       neighborhub_init_wonder_city_context($app);
       break;
 
+    case 'public':
+      $action = get_var('action', false);
+      $scripts = array(
+        'apps/neighborhub/js/multiTenantShoppingCart.js',
+      );
+      switch ($action) {
+
+        case 'checkout_success':
+          $app->processAction('order/create.order');
+          break;
+
+        case 'checkout_cancelled':
+          //$app->processAction('order/cancel.order');
+          break;
+      }
+      break;
+
     case 'customer':
     default:
       $customer = 0;
@@ -206,7 +227,7 @@ function neighborhub_init(&$app)
         }
       } elseif (in_array($page, ['dashboard'])) {
         session_notify('Access Denied: You must be logged in to access this page.', 'error');
-        header('Location: ?p=login&return=' . rawurlencode('?view=customer&p=' . $page), true, 302);
+        header('Location: ?p=login&return=' . rawurlencode('?app=neighborhub&view=customer&p=' . $page), true, 302);
         exit;
       }
 
@@ -383,6 +404,9 @@ function neighborhub_render_body(&$app)
             'storefront_config' => MerchantStorefront::getByMerchantId((int)$merchantId, 'draft'),
           );
           break;
+        case 'notifications_center':
+          $templatePath = $merchantDir . 'notifications_center.php';
+          break;
         case 'products':
           $templatePath = $merchantDir . 'products.php';
           break;
@@ -410,6 +434,9 @@ function neighborhub_render_body(&$app)
           break;
         case 'active_deliveries':
           $templatePath = $courierDir . 'active_deliveries.php';
+          break;
+        case 'notifications_center':
+          $templatePath = $courierDir . 'notifications_center.php';
           break;
         case 'dashboard':
         default:
@@ -546,6 +573,10 @@ function neighborhub_render_body(&$app)
 
     case 'public':
       switch ($currentPage) {
+
+        case 'dashboard':
+          $templatePath = 'public.dashboard.php';
+          break;
 
         case 'public.splash':
           $templatePath = 'public.splash.php';
@@ -1056,20 +1087,15 @@ function neighborhub_init_merchant_context(&$app, $merchantId = null)
 
 
     // Query staff relationship from neighborhub_merchant_users
-    $staffStmt = $db->prepare(
-      "SELECT DISTINCT 
-                    nm.id, nm.business_name, nmu.staff_role
-                FROM neighborhub_merchants nm
-                JOIN neighborhub_merchant_users nmu ON nm.id = nmu.merchant_id
-                WHERE nm.user_id = ? AND nmu.merchant_id = ? AND nmu.status = 'active' AND nm.status = 'active'
-                ORDER BY nm.business_name ASC LIMIT 1"
+    $sql = "SELECT DISTINCT nm.id, nm.business_name, nmu.staff_role FROM neighborhub_merchants nm JOIN neighborhub_merchant_users nmu ON nm.id = nmu.merchant_id WHERE nmu.user_id = ? AND nmu.merchant_id = ? AND nmu.status = 'active' ORDER BY nm.business_name ASC LIMIT 1";
 
-    );
-    $staffStmt->execute([$user_id, $merchant_id]);
+    $staffStmt = $db->prepare($sql);
+
+    $executeResult = $staffStmt->execute([(int)$user_id, (int)$merchant_id]);
     $staffRecord = $staffStmt->fetch(PDO::FETCH_ASSOC);
 
     // Verify staff relationship exists and is active
-    if ((!$app->user->isMerchantUser($merchant_id)) && (!$app->user->is_admin)) {
+    if ((!$staffRecord) && (!$app->user->is_admin)) {
       // Clear invalid context and display error
       if (isset($_SESSION['user']['active_merchant_id'])) {
         unset($_SESSION['user']['active_merchant_id']);
@@ -1077,7 +1103,6 @@ function neighborhub_init_merchant_context(&$app, $merchantId = null)
       if (isset($_SESSION['user']['merchant_staff_role'])) {
         unset($_SESSION['user']['merchant_staff_role']);
       }
-
 
       session_notify('Access Denied: You do not hold active staff clearance for this merchant storefront. Returning to customer view.', 'error');
       header('Location: /?app=neighborhub&view=customer&p=dashboard', true, 302);
@@ -1159,16 +1184,13 @@ function neighborhub_init_merchant(&$app)
   $app->set('merchant', $merchant);
 
   // Query staff relationship from neighborhub_merchant_users
-  $staffStmt = $db->prepare(
-    "SELECT DISTINCT 
-                    nm.id, nm.business_name, nmu.staff_role
-                FROM neighborhub_merchants nm
-                JOIN neighborhub_merchant_users nmu ON nm.id = nmu.merchant_id
-                WHERE nm.user_id = ? AND nmu.merchant_id = ? AND nmu.status = 'active' AND nm.status = 'active'
-                ORDER BY nm.business_name ASC LIMIT 1"
+  // Note: nm.status is 'online'/'offline', not 'active'. nmu.status is 'active'/'inactive'
+  $sql = "SELECT DISTINCT nm.id, nm.business_name, nmu.staff_role FROM neighborhub_merchants nm JOIN neighborhub_merchant_users nmu ON nm.id = nmu.merchant_id WHERE nmu.user_id = ? AND nmu.merchant_id = ? AND nmu.status = 'active' ORDER BY nm.business_name ASC LIMIT 1";
 
-  );
-  $staffStmt->execute([$user_id, $merchant_id]);
+  $staffStmt = $db->prepare($sql);
+
+  $executeResult = $staffStmt->execute([(int)$user_id, (int)$merchant_id]);
+
   $staffRecord = $staffStmt->fetch(PDO::FETCH_ASSOC);
 
   // Verify staff relationship exists and is active
@@ -1340,6 +1362,7 @@ function neighborhub_db_tables()
     'neighborhub_registration_tokens',
     'neighborhub_registration_attempts',
     'neighborhub_products',
+    'neighborhub_notifications',
     'neighborhub_menus',
     'neighborhub_menu_categories',
     'neighborhub_menu_items',

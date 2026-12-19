@@ -358,7 +358,7 @@ class Order
             return false;
         }
     }
-    
+
     /**
      * Deny/reject a pending order from the merchant dashboard
      * 
@@ -628,31 +628,30 @@ class Order
             if ($state) {
                 $stmt = $db->prepare(
                     "SELECT 
-                        id,
-                        order_number,
-                        customer_id,
-                        merchant_id,
-                        courier_id,
-                        subtotal_amount,
-                        delivery_fee,
-                        tips,
-                        total_amount,
-                        payment_method,
-                        sandbox_mode,
-                        state,
-                        delivery_requested,
-                        delivery_assignment_mode,
-                        order_notes,
-                        order_phone,
-                        pickup_address,
-                        delivery_address,
-                        scheduled_for,
-                        scheduled_reason,
-                        created_at,
-                        updated_at
-                    FROM neighborhub_orders 
-                    WHERE merchant_id = :merchant_id AND state = :state
-                    ORDER BY created_at DESC
+                        o.id,
+                        o.order_number,
+                        o.customer_id,
+                        o.merchant_id,
+                        o.courier_id,
+                        o.total_amount,
+                        o.payment_method,
+                        o.sandbox_mode,
+                        o.state,
+                        o.delivery_requested,
+                        o.delivery_assignment_mode,
+                        o.order_notes,
+                        o.order_phone,
+                        o.pickup_address,
+                        o.delivery_address,
+                        o.created_at,
+                        o.updated_at,
+                        NULLIF(TRIM(c.display_name), '') AS customer_name,
+                        c.phone AS customer_phone,
+                        c.status AS customer_status
+                    FROM neighborhub_orders o
+                    LEFT JOIN neighborhub_customers c ON o.customer_id = c.id
+                    WHERE o.merchant_id = :merchant_id AND o.state = :state
+                    ORDER BY o.created_at DESC
                     LIMIT :limit OFFSET :offset"
                 );
 
@@ -661,26 +660,30 @@ class Order
             } else {
                 $stmt = $db->prepare(
                     "SELECT 
-                        id,
-                        order_number,
-                        customer_id,
-                        merchant_id,
-                        courier_id,
-                        total_amount,
-                        payment_method,
-                        sandbox_mode,
-                        state,
-                        delivery_requested,
-                        delivery_assignment_mode,
-                        order_notes,
-                        order_phone,
-                        pickup_address,
-                        delivery_address,
-                        created_at,
-                        updated_at
-                    FROM neighborhub_orders 
-                    WHERE merchant_id = :merchant_id
-                    ORDER BY created_at DESC
+                        o.id,
+                        o.order_number,
+                        o.customer_id,
+                        o.merchant_id,
+                        o.courier_id,
+                        o.total_amount,
+                        o.payment_method,
+                        o.sandbox_mode,
+                        o.state,
+                        o.delivery_requested,
+                        o.delivery_assignment_mode,
+                        o.order_notes,
+                        o.order_phone,
+                        o.pickup_address,
+                        o.delivery_address,
+                        o.created_at,
+                        o.updated_at,
+                        NULLIF(TRIM(c.display_name), '') AS customer_name,
+                        c.phone AS customer_phone,
+                        c.status AS customer_status
+                    FROM neighborhub_orders o
+                    LEFT JOIN neighborhub_customers c ON o.customer_id = c.id
+                    WHERE o.merchant_id = :merchant_id
+                    ORDER BY o.created_at DESC
                     LIMIT :limit OFFSET :offset"
                 );
 
@@ -994,6 +997,9 @@ class Order
         $meta = '{}',
         $sandboxMode = false
     ) {
+        $app = App::getInstance('neighborhub');
+        $db = $app->db;
+
         // Convert scheduled_for to proper format if needed
         if ($scheduledFor instanceof DateTime) {
             $scheduledFor = $scheduledFor->format('Y-m-d H:i:s');
@@ -1041,7 +1047,6 @@ class Order
                 return false;
             }
 
-            // 🔔 Send notification to merchant that a scheduled order was placed
             NotificationService::notifyMerchantScheduledOrderPlaced($merchantId, $orderId, $customerId);
         } else {
             error_log('Order::createScheduled() - create() returned false or falsy value: ' . var_export($orderId, true));
@@ -1080,7 +1085,7 @@ class Order
                  ORDER BY created_at ASC"
             );
             $stmt->execute([$merchantId, $nowStr]);
-            
+
             $orders = [];
             while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
                 $row['meta'] = $row['meta'] ? json_decode($row['meta'], true) : [];
@@ -1104,8 +1109,8 @@ class Order
     public static function canPromoteScheduledOrder($orderId): array
     {
         try {
-            $db = App::getInstance()->db;
             $app = App::getInstance('neighborhub');
+            $db = $app->db;
             $app->includeModel('merchant');
             $app->includeModel('menu');
 
@@ -1141,7 +1146,7 @@ class Order
                  WHERE oi.order_id = ?"
             );
             $itemStmt->execute([$orderId]);
-            
+
             $missingItems = [];
             while ($item = $itemStmt->fetch(PDO::FETCH_ASSOC)) {
                 // Check if product has an active menu assignment for this merchant
@@ -1149,7 +1154,7 @@ class Order
                     $item['product_id'],
                     $order['merchant_id']
                 );
-                
+
                 if (!$hasActive) {
                     $missingItems[] = [
                         'product_id' => $item['product_id'],
@@ -1184,7 +1189,9 @@ class Order
     public static function promoteFromScheduled($orderId): array
     {
         try {
-            $db = App::getInstance()->db;
+            $app = App::getInstance();
+            $db = $app->db;
+            $app->includeClass('NotificationService');
 
             // Validate order can be promoted
             $validation = self::canPromoteScheduledOrder($orderId);
@@ -1210,7 +1217,7 @@ class Order
                 try {
                     \Stripe\Stripe::setApiKey(getenv('STRIPE_SECRET_KEY'));
                     $paymentIntent = \Stripe\PaymentIntent::retrieve($order['stripe_payment_intent_id']);
-                    
+
                     // Capture the authorized payment
                     if ($paymentIntent->status === 'requires_capture') {
                         $paymentIntent->capture();
@@ -1235,6 +1242,7 @@ class Order
             $updateStmt->execute([$orderId]);
 
             // 🔔 Send notification to customer that their order was accepted
+
             NotificationService::notifyCustomerScheduledOrderAccepted($orderId, $order['customer_id']);
 
             return [
@@ -1263,7 +1271,9 @@ class Order
     public static function cancelScheduled($orderId, $reason = 'customer_requested'): array
     {
         try {
-            $db = App::getInstance()->db;
+            $app = App::getInstance();
+            $db = $app->db;
+            $app->includeClass('NotificationService');
 
             // Get order details
             $stmt = $db->prepare("SELECT * FROM neighborhub_orders WHERE id = ?");
@@ -1291,7 +1301,7 @@ class Order
                 try {
                     \Stripe\Stripe::setApiKey(getenv('STRIPE_SECRET_KEY'));
                     $paymentIntent = \Stripe\PaymentIntent::retrieve($order['stripe_payment_intent_id']);
-                    
+
                     // Cancel the authorized payment (refund if already captured)
                     if ($paymentIntent->status === 'requires_capture') {
                         // Payment not yet captured - just cancel
@@ -1322,7 +1332,7 @@ class Order
             $meta = $order['meta'] ? json_decode($order['meta'], true) : [];
             $meta['cancellation_reason'] = $reason;
             $meta['cancelled_at'] = date('Y-m-d H:i:s');
-            
+
             $metaStmt = $db->prepare("UPDATE neighborhub_orders SET meta = ? WHERE id = ?");
             $metaStmt->execute([json_encode($meta), $orderId]);
 
@@ -1359,7 +1369,7 @@ class Order
         try {
             $db = App::getInstance()->db;
             $order = self::getOrderById($orderId);
-            
+
             if (!$order) {
                 return [];
             }
@@ -1377,12 +1387,12 @@ class Order
                  ORDER BY oi.id ASC"
             );
             $stmt->execute([$orderId]);
-            
+
             $items = [];
             while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
                 $items[] = $row;
             }
-            
+
             return $items;
         } catch (Exception $e) {
             error_log('Order::getItemsWithCategoryStatus() failed: ' . $e->getMessage());
@@ -1390,4 +1400,3 @@ class Order
         }
     }
 }
-

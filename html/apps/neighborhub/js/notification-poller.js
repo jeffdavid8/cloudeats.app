@@ -30,7 +30,7 @@ const NotificationPoller = (() => {
             }
 
             isConnected = true;
-            console.log('Notification polling connected');
+            //console.log('Notification polling connected');
             this.emit('connected');
 
             // Start polling immediately

@@ -6,8 +6,11 @@
  *
  * Usage:
  *   - Customer: new NeighborhubPoller('customer', customerId);
+ *              new SystemStatePoller('customer', customerId);
  *   - Merchant: new NeighborhubPoller('merchant', merchantId);
+ *              new SystemStatePoller('merchant', merchantId);
  *   - Courier: new NeighborhubPoller('courier', courierId);
+ *             new SystemStatePoller('courier', courierId);
  */
 
 class NeighborhubPoller {
@@ -208,6 +211,9 @@ class NeighborhubPoller {
     const isLobbyMode = !!document.querySelector(".nh-lobby-board");
 
     // Separate orders by state
+    const pendingScheduled = orders.scheduled
+      ? orders.scheduled.filter((o) => o.state === "SCHEDULED_PENDING")
+      : [];
     const pendingConfirm = orders.pending
       ? orders.pending.filter((o) => o.state === "PENDING_CONFIRMATION")
       : [];
@@ -223,6 +229,7 @@ class NeighborhubPoller {
 
     // Save active tracking array (now includes scheduled orders)
     this.allActiveOrderIds = [
+      ...pendingScheduled.map((o) => o.id),
       ...pendingConfirm.map((o) => o.id),
       ...scheduled.map((o) => o.id),
       ...confirmed.map((o) => o.id),
@@ -230,7 +237,7 @@ class NeighborhubPoller {
     ];
 
     // Trigger New Order alerts (only for new pending or scheduled orders)
-    const allPendingOrders = [...pendingConfirm, ...scheduled];
+    const allPendingOrders = [...pendingScheduled, ...pendingConfirm, ...scheduled];
     var currentPendingOrderCount = allPendingOrders.length;
     if (
       typeof lastPendingOrderCount !== "undefined" &&
@@ -624,6 +631,535 @@ class NeighborhubPoller {
   /**
    * Pause/resume polling (useful for page visibility)
    */
+  resume() {
+    if (!this.isPolling) {
+      this.start();
+    }
+  }
+}
+
+/**
+ * Neighborhub System State Poller
+ * 
+ * Lightweight polling for system-level updates including:
+ * - Notifications (count and recent items)
+ * - System alerts/banners
+ * - User/merchant online status
+ * - And other extensible system state datasets
+ * 
+ * Polls separately from order data at a slower interval (5-10 sec)
+ * to reduce server load while maintaining real-time responsiveness.
+ */
+class SystemStatePoller {
+  constructor(mode, entityId) {
+    this.mode = mode; // 'customer', 'merchant', or 'courier'
+    this.entityId = entityId;
+    this.merchantId = null; // For merchant notifications
+    this.courierId = null; // For courier notifications
+    this.pollInterval = this.getPollInterval();
+    this.pollTimer = null;
+    this.isPolling = false;
+    this.lastPolledState = null;
+
+    // Track notification IDs to detect new notifications
+    this.lastCustomerNotificationIds = [];
+    this.lastMerchantNotificationIds = [];
+    this.lastCourierNotificationIds = [];
+
+    this.init();
+  }
+
+  /**
+   * Get polling interval based on mode
+   * Slower than order polling since state changes less frequently
+   */
+  getPollInterval() {
+    switch (this.mode) {
+      case "customer":
+        return 8000; // 8 seconds
+      case "merchant":
+        return 6000; // 6 seconds
+      case "courier":
+        return 10000; // 10 seconds
+      default:
+        return 10000;
+    }
+  }
+
+  /**
+   * Initialize polling on DOM ready
+   */
+  init() {
+    // Extract merchant_id from URL if present
+    const params = new URLSearchParams(window.location.search);
+    const merchantIdFromUrl = params.get('merchant_id');
+    if (merchantIdFromUrl) {
+      this.merchantId = parseInt(merchantIdFromUrl, 10);
+    }
+
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", () => this.start());
+    } else {
+      this.start();
+    }
+
+    // Stop polling on page unload
+    window.addEventListener("beforeunload", () => this.stop());
+  }
+
+  /**
+   * Start polling timer
+   */
+  start() {
+    if (this.isPolling) return;
+
+    this.isPolling = true;
+    //console.log(`[Neighborhub] Starting system state polling every ${this.pollInterval}ms`);
+
+    // Poll immediately on start
+    this.poll();
+
+    // Then set interval for subsequent polls
+    this.pollTimer = setInterval(() => this.poll(), this.pollInterval);
+  }
+
+  /**
+   * Stop polling timer
+   */
+  stop() {
+    if (this.pollTimer) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = null;
+    }
+    this.isPolling = false;
+    //console.log(`[Neighborhub] Stopped system state polling`);
+  }
+
+  /**
+   * Main polling function - fetches system state
+   */
+  poll() {
+    this.getSystemState();
+  }
+
+  /**
+   * Fetch unified system state
+   * Returns BOTH customer and merchant notifications in single response
+   */
+  getSystemState() {
+    const params = {
+      // Always include user_id for customer notifications
+      user_id: this.entityId,
+    };
+
+    // Also include merchant_id if available to get merchant notifications in same response
+    if (this.merchantId) {
+      params.merchant_id = this.merchantId;
+    }
+
+    // Also include courier_id if available to get courier notifications in same response
+    if (this.courierId) {
+      params.courier_id = this.courierId;
+    }
+
+    mb.ajax({
+      url: "/?api=neighborhub&action=get_system_state",
+      type: "GET",
+      data: params,
+      success: (response) => {
+        if (response.success && response.systemState) {
+          this.updateSystemState(response.systemState);
+          this.lastPolledState = response.systemState;
+        }
+      },
+      error: (xhr, status, error) => {
+        console.error("[Neighborhub] System state polling error:", error);
+      },
+    });
+  }
+
+  /**
+   * Process system state updates and trigger UI updates
+   */
+  updateSystemState(systemState) {
+    // Handle notifications
+    if (systemState.notifications) {
+      this.updateNotifications(systemState.notifications);
+    }
+
+    // Handle alerts
+    if (systemState.alerts) {
+      this.updateAlerts(systemState.alerts);
+    }
+
+    // Handle user/merchant status
+    if (systemState.userStatus) {
+      this.updateUserStatus(systemState.userStatus);
+    }
+
+    if (systemState.merchantStatus) {
+      this.updateMerchantStatus(systemState.merchantStatus);
+    }
+
+    // Additional state updates can be added here as needed
+  }
+
+  /**
+   * Update notification badge and dropdown
+   * Now handles customer, merchant, and courier notifications from unified response
+   */
+  updateNotifications(notificationData) {
+    if (!notificationData) {
+      console.log('[Neighborhub] No notification data received');
+      return;
+    }
+
+    //console.log('[Neighborhub] Processing notifications:', notificationData);
+
+    // Handle customer notifications
+    if (notificationData.customer) {
+      const customerCount = notificationData.customer.unreadCount || 0;
+      const customerItems = notificationData.customer.items || [];
+      
+      //console.log(`[Neighborhub] Customer notifications - Count: ${customerCount}, Items: ${customerItems.length}`);
+      
+      // Update customer badge (for user dropdown)
+      this.updateNotificationBadge(customerCount, 'customer');
+      
+      // Check for new customer notifications and notify the notification center
+      if (customerItems.length > 0) {
+        this.checkForNewCustomerNotifications(customerItems);
+      }
+    }
+
+    // Handle merchant notifications
+    if (notificationData.merchant) {
+      const merchantCount = notificationData.merchant.unreadCount || 0;
+      const merchantItems = notificationData.merchant.items || [];
+      
+      //console.log(`[Neighborhub] Merchant notifications - Count: ${merchantCount}, Items: ${merchantItems.length}`);
+      
+      // Update merchant badge (for merchant trigger and sidenav)
+      this.updateNotificationBadge(merchantCount, 'merchant');
+      
+      // Check for new merchant notifications and notify the merchant notification center
+      if (merchantItems.length > 0) {
+        this.checkForNewMerchantNotifications(merchantItems);
+      }
+    }
+
+    // Handle courier notifications
+    if (notificationData.courier) {
+      const courierCount = notificationData.courier.unreadCount || 0;
+      const courierItems = notificationData.courier.items || [];
+      
+      //console.log(`[Neighborhub] Courier notifications - Count: ${courierCount}, Items: ${courierItems.length}`);
+      
+      // Update courier badge (for courier dropdown)
+      this.updateNotificationBadge(courierCount, 'courier');
+      
+      // Check for new courier notifications and notify the courier notification center
+      if (courierItems.length > 0) {
+        this.checkForNewCourierNotifications(courierItems);
+      }
+    }
+
+    // Legacy support: if notifications come in old format (single unreadCount)
+    if (notificationData.unreadCount !== undefined && !notificationData.customer && !notificationData.merchant && !notificationData.courier) {
+      const unreadCount = notificationData.unreadCount || 0;
+      const items = notificationData.items || [];
+      
+      //console.log(`[Neighborhub] Legacy notification format - Count: ${unreadCount}`);
+      
+      this.updateNotificationBadge(unreadCount, this.mode);
+      
+      if (items.length > 0) {
+        this.updateNotificationList(items);
+      }
+    }
+  }
+
+  /**
+   * Update notification count badge in header
+   * @param {number} count - Notification count
+   * @param {string} type - 'customer', 'merchant', or 'courier'
+   */
+  updateNotificationBadge(count, type = null) {
+    let badges = [];
+    
+    // Determine which badge(s) to update based on type
+    if (type === 'merchant') {
+      // Update merchant badges (header merchant trigger and sidenav)
+      badges = document.querySelectorAll('[data-notification-badge][data-merchant-id]');
+      //console.log(`[Neighborhub] Updating merchant badges: found ${badges.length}`);
+    } else if (type === 'courier') {
+      // Update courier badges (header courier trigger and sidenav)
+      badges = document.querySelectorAll('[data-notification-badge][data-courier-id]');
+      //console.log(`[Neighborhub] Updating courier badges: found ${badges.length}`);
+    } else if (type === 'customer') {
+      // Update customer badge (user dropdown) - no merchant-id or courier-id
+      badges = document.querySelectorAll('[data-notification-badge]:not([data-merchant-id]):not([data-courier-id])');
+      //console.log(`[Neighborhub] Updating customer badges: found ${badges.length}`);
+    } else {
+      // Default: find any badge
+      badges = document.querySelectorAll('[data-notification-badge]');
+      //console.log(`[Neighborhub] Updating all badges: found ${badges.length}`);
+    }
+
+    // Update all matching badges
+    badges.forEach((badge) => {
+      if (count > 0) {
+        badge.textContent = count > 99 ? '99+' : count;
+        badge.style.display = 'flex'; // Use flex for flexbox elements
+        //console.log(`[Neighborhub] Showing badge with count: ${count}`);
+      } else {
+        badge.style.display = 'none';
+        //console.log(`[Neighborhub] Hiding badge (count: 0)`);
+      }
+    });
+  }
+
+  /**
+   * Update notification list in dropdown/center
+   */
+  updateNotificationList(items) {
+    const notificationList = document.querySelector('[data-notification-list]');
+    if (!notificationList) return;
+
+    // Store current scroll position
+    const scrollTop = notificationList.scrollTop;
+
+    items.forEach((notification) => {
+      let notificationItem = document.querySelector(
+        `[data-notification-id="${notification.id}"]`
+      );
+
+      if (!notificationItem) {
+        // Create new notification item
+        notificationItem = this.createNotificationItem(notification);
+        notificationList.prepend(notificationItem);
+      } else {
+        // Update existing item (e.g., read status)
+        this.updateNotificationItem(notificationItem, notification);
+      }
+    });
+
+    // Restore scroll position
+    notificationList.scrollTop = scrollTop;
+  }
+
+  /**
+   * Create notification item HTML element
+   */
+  createNotificationItem(notification) {
+    const item = document.createElement('div');
+    item.className = `notification-item ${notification.is_read ? 'read' : 'unread'}`;
+    item.setAttribute('data-notification-id', notification.id);
+
+    const timeAgo = this.getTimeAgo(new Date(notification.created_at));
+
+    item.innerHTML = `
+      <div class="notification-content">
+        <p class="notification-title">${notification.title}</p>
+        <p class="notification-message">${notification.message}</p>
+        <small class="notification-time">${timeAgo}</small>
+      </div>
+    `;
+
+    return item;
+  }
+
+  /**
+   * Update existing notification item
+   */
+  updateNotificationItem(item, notification) {
+    if (notification.is_read) {
+      item.classList.add('read');
+      item.classList.remove('unread');
+    } else {
+      item.classList.add('unread');
+      item.classList.remove('read');
+    }
+  }
+
+  /**
+   * Update alerts/banners
+   */
+  updateAlerts(alertData) {
+    if (!alertData) return;
+
+    const alertsContainer = document.querySelector('[data-system-alerts]');
+    if (!alertsContainer) return;
+
+    const items = alertData.items || [];
+
+    // Clear existing alerts
+    alertsContainer.innerHTML = '';
+
+    items.forEach((alert) => {
+      const alertElement = document.createElement('div');
+      alertElement.className = `alert alert-${alert.type}`;
+      alertElement.setAttribute('data-alert-id', alert.id);
+      alertElement.innerHTML = `
+        <span class="alert-message">${alert.message}</span>
+        ${alert.dismissible ? '<button class="alert-close" aria-label="close">&times;</button>' : ''}
+      `;
+
+      if (alert.dismissible) {
+        alertElement
+          .querySelector('.alert-close')
+          .addEventListener('click', () => {
+            alertElement.remove();
+          });
+      }
+
+      alertsContainer.appendChild(alertElement);
+    });
+  }
+
+  /**
+   * Update user status indicator
+   */
+  updateUserStatus(statusData) {
+    if (!statusData) return;
+
+    const statusIndicator = document.querySelector('[data-user-status]');
+    if (!statusIndicator) return;
+
+    statusIndicator.setAttribute(
+      'data-status',
+      statusData.online ? 'online' : 'offline'
+    );
+
+    const statusDot = statusIndicator.querySelector('.status-dot');
+    if (statusDot) {
+      statusDot.className = statusData.online
+        ? 'status-dot online'
+        : 'status-dot offline';
+    }
+  }
+
+  /**
+   * Update merchant status indicator
+   */
+  updateMerchantStatus(statusData) {
+    if (!statusData) return;
+
+    const statusIndicator = document.querySelector('[data-merchant-status]');
+    if (!statusIndicator) return;
+
+    statusIndicator.setAttribute(
+      'data-status',
+      statusData.online ? 'online' : 'offline'
+    );
+    statusIndicator.setAttribute('data-mode', statusData.mode || 'idle');
+
+    const statusDot = statusIndicator.querySelector('.status-dot');
+    if (statusDot) {
+      statusDot.className = statusData.online
+        ? 'status-dot online'
+        : 'status-dot offline';
+    }
+
+    const modeText = statusIndicator.querySelector('.status-mode');
+    if (modeText && statusData.mode) {
+      modeText.textContent = statusData.mode;
+    }
+  }
+
+  /**
+   * Check for new customer notifications and notify the notification center
+   */
+  checkForNewCustomerNotifications(customerItems) {
+    if (!customerItems || customerItems.length === 0) return;
+
+    // Get IDs from current items
+    const currentIds = customerItems.map(item => item.id);
+
+    // Find new notifications (IDs not in last check)
+    const newNotifications = customerItems.filter(item => 
+      !this.lastCustomerNotificationIds.includes(item.id)
+    );
+
+    // Update tracked IDs for next check
+    this.lastCustomerNotificationIds = currentIds.slice(0, 5); // Track top 5
+
+    // Notify notification center if there are new notifications
+    if (newNotifications.length > 0 && window.NotificationCenter) {
+      //console.log(`[Neighborhub] Found ${newNotifications.length} new customer notification(s)`);
+      newNotifications.forEach(notification => {
+        window.NotificationCenter.onPolledNotification(notification);
+      });
+    }
+  }
+
+  /**
+   * Check for new merchant notifications and notify the merchant notification center
+   */
+  checkForNewMerchantNotifications(merchantItems) {
+    if (!merchantItems || merchantItems.length === 0) return;
+
+    // Get IDs from current items
+    const currentIds = merchantItems.map(item => item.id);
+
+    // Find new notifications (IDs not in last check)
+    const newNotifications = merchantItems.filter(item => 
+      !this.lastMerchantNotificationIds.includes(item.id)
+    );
+
+    // Update tracked IDs for next check
+    this.lastMerchantNotificationIds = currentIds.slice(0, 5); // Track top 5
+
+    // Notify merchant notification center if there are new notifications
+    if (newNotifications.length > 0 && window.MerchantNotificationCenter) {
+      //console.log(`[Neighborhub] Found ${newNotifications.length} new merchant notification(s)`);
+      newNotifications.forEach(notification => {
+        window.MerchantNotificationCenter.onPolledNotification(notification);
+      });
+    }
+  }
+
+  /**
+   * Check for new courier notifications and notify the courier notification center
+   */
+  checkForNewCourierNotifications(courierItems) {
+    if (!courierItems || courierItems.length === 0) return;
+
+    // Get IDs from current items
+    const currentIds = courierItems.map(item => item.id);
+
+    // Find new notifications (IDs not in last check)
+    const newNotifications = courierItems.filter(item => 
+      !this.lastCourierNotificationIds.includes(item.id)
+    );
+
+    // Update tracked IDs for next check
+    this.lastCourierNotificationIds = currentIds.slice(0, 5); // Track top 5
+
+    // Notify courier notification center if there are new notifications
+    if (newNotifications.length > 0 && window.CourierNotificationCenter) {
+      //console.log(`[Neighborhub] Found ${newNotifications.length} new courier notification(s)`);
+      newNotifications.forEach(notification => {
+        window.CourierNotificationCenter.onPolledNotification(notification);
+      });
+    }
+  }
+
+  /**
+   * Get human-readable time ago string
+   */
+  getTimeAgo(date) {
+    const seconds = Math.floor((new Date() - date) / 1000);
+
+    if (seconds < 60) return "just now";
+    if (seconds < 3600) return Math.floor(seconds / 60) + "m ago";
+    if (seconds < 86400) return Math.floor(seconds / 3600) + "h ago";
+    return Math.floor(seconds / 86400) + "d ago";
+  }
+
+  /**
+   * Pause/resume polling (useful for page visibility)
+   */
   pause() {
     if (this.pollTimer) {
       clearInterval(this.pollTimer);
@@ -639,7 +1175,7 @@ class NeighborhubPoller {
 }
 
 /**
- * Page visibility API - pause polling when tab is not visible
+ * Page visibility API - pause both order and system state polling when tab is not visible
  */
 document.addEventListener("visibilitychange", function () {
   if (typeof window.neighborhubPoller !== "undefined") {
@@ -647,6 +1183,14 @@ document.addEventListener("visibilitychange", function () {
       window.neighborhubPoller.pause();
     } else {
       window.neighborhubPoller.resume();
+    }
+  }
+
+  if (typeof window.systemStatePoller !== "undefined") {
+    if (document.hidden) {
+      window.systemStatePoller.pause();
+    } else {
+      window.systemStatePoller.resume();
     }
   }
 });

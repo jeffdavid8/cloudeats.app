@@ -65,18 +65,87 @@ if ($isUserLoggedIn) {
         <? render('components/header/merchant_trigger.php', array('merchant' => $headerMerchant, 'operationalStatus' => $operationalStatus, 'canOpenMerchantMenu' => $canOpenMerchantMenu)); ?>
     <?php endif; ?>
 
+    <!-- Courier Sidenav Trigger (if user has active courier registration) -->
+    <?php if ($userCourierBadge): ?>
+        <?php 
+        try {
+            // Get courier ID from database for the logged-in user
+            $courierStmt = $db->prepare(
+                "SELECT id FROM neighborhub_couriers
+                WHERE user_id = ? AND status IN ('available', 'on_delivery', 'offline')
+                LIMIT 1"
+            );
+            $courierStmt->execute([$userId]);
+            $courierRecord = $courierStmt->fetch(PDO::FETCH_ASSOC);
+            $courierId = $courierRecord['id'] ?? 0;
+            
+            // Get courier notification count
+            $courierNotificationCount = 0;
+            if ($courierId > 0) {
+                $courierNotifStmt = $db->prepare(
+                    "SELECT COUNT(*) as unread_count
+                    FROM neighborhub_notifications
+                    WHERE recipient_type = 'courier' AND recipient_id = ? AND status = 'unread'"
+                );
+                $courierNotifStmt->execute([$courierId]);
+                $courierNotifResult = $courierNotifStmt->fetch(PDO::FETCH_ASSOC);
+                $courierNotificationCount = $courierNotifResult['unread_count'] ?? 0;
+            }
+        } catch (Exception $e) {
+            $courierId = 0;
+            $courierNotificationCount = 0;
+        }
+        
+        if ($courierId > 0):
+        ?>
+            <li style="position: relative;">
+                <a href="#" 
+                   data-target="courier-slide-out"
+                   class="courier-sidenav-trigger waves-effect waves-light"
+                   title="Courier Menu"
+                   aria-label="Open Courier Menu"
+                   aria-expanded="false"
+                   style="position: relative; color: inherit;">
+                    <i class="fas fa-box"></i>
+                    <!-- Courier Notification Badge -->
+                    <span class="badge red white-text"  id="courier-header-notification-badge" data-notification-badge data-courier-id="<?= intval($courierId) ?>" style="position: absolute; top: -4px; right: -4px; font-size: 11px; font-weight: 700; min-width: 20px; height: 20px; line-height: 20px; padding: 0; border-radius: 50%; <?= intval($courierNotificationCount) > 0 ? 'display: flex;' : 'display: none;' ?> align-items: center; justify-content: center; border: 2px solid white; box-shadow: 0 2px 4px rgba(0,0,0,0.2); z-index: 10;" data-count="<?= intval($courierNotificationCount) ?>">
+                        <?= intval($courierNotificationCount) ?>
+                    </span>
+                </a>
+            </li>
+        <?php endif; ?>
+    <?php endif; ?>
+
     <? if (($this->get('show_header_shopping_basket')) && ($merchant->status == 'online')) { ?>
         <li>
             <a href="#" data-target="nh-shopping-cart-sidenav" aria-label="Open basket" class="nh-header-cart <?= $this->get('header_shopping_basket_class_list', 'waves-effect waves-light shopping-cart-sidenav-trigger accent-4 shadow-lift round-header-action') ?>">
                 <i class="fas fa-shopping-basket" aria-hidden="true"></i>
                 <span class="nh-cart-subtotal-preview" aria-hidden="true" hidden></span>
-                <span class="nh-cart-count-badge badge red white-text circle" aria-hidden="true" style="position: absolute; top: -4px; right: -3px; font-size: 11px; font-weight:700; display:none; min-width:20px; height:20px; line-height:20px; padding:0;">0</span>
+                <span class="nh-cart-count-badge badge red white-text circle" aria-hidden="true" style="position: absolute; top: -4px; right: -3px; font-size: 11px; font-weight:700; min-width:20px; height:20px; line-height:20px; padding:0;">0</span>
             </a>
         </li>
     <? } ?>
 
 
     <?php if ($isUserLoggedIn): ?>
+        <?php 
+        try {
+            // Get customer (user) notification count
+            $customerNotificationCount = 0;
+            if ($userId) {
+                $customerNotifStmt = $db->prepare(
+                    "SELECT COUNT(*) as unread_count
+                    FROM neighborhub_notifications
+                    WHERE recipient_type = 'customer' AND recipient_id = ? AND status = 'unread'"
+                );
+                $customerNotifStmt->execute([$userId]);
+                $customerNotifResult = $customerNotifStmt->fetch(PDO::FETCH_ASSOC);
+                $customerNotificationCount = $customerNotifResult['unread_count'] ?? 0;
+            }
+        } catch (Exception $e) {
+            $customerNotificationCount = 0;
+        }
+        ?>
         <!-- User Profile Dropdown -->
         <li>
             <!-- Dropdown Trigger with Notification Badge -->
@@ -89,34 +158,58 @@ if ($isUserLoggedIn) {
                 <i class="material-icons right hide-on-small-only" style="margin-right: 0; margin-left: 0; position: absolute; right: 0px; top: 10px; font-size: 1.3rem;">arrow_drop_down</i>
 
                 <!-- Notification Badge -->
-                <span class="notification-count-badge badge" id="notification-count-badge"
-                    style="
-                        position: absolute;
-                        top: -8px;
-                        right: -8px;
-                        background-color: #ff5252;
-                        color: white;
-                        font-size: 11px;
-                        font-weight: 700;
-                        min-width: 20px;
-                        height: 20px;
-                        line-height: 20px;
-                        padding: 0;
-                        border-radius: 50%;
-                        display: none;
-                        align-items: center;
-                        justify-content: center;
-                        border: 2px solid white;
-                        box-shadow: 0 2px 4px rgba(0,0,0,0.2);
-                        z-index: 10;
-                    "
-                    data-count="0">
-                    0
+                <span class="notification-count-badge badge" id="notification-count-badge" style="position: absolute; top: -4px; right: -4px; background-color: #ff5252; color: white; font-size: 11px; font-weight: 700;  min-width: 20px; height: 20px; line-height: 20px; padding: 0; border-radius: 50%; <?= intval($customerNotificationCount) > 0 ? 'display: flex;' : 'display: none;' ?> align-items: center; justify-content: center; border: 2px solid white; box-shadow: 0 2px 4px rgba(0,0,0,0.2); z-index: 10;"
+                    data-count="<?= intval($customerNotificationCount) ?>">
+                    <?= intval($customerNotificationCount) ?>
                 </span>
             </a>
 
             <!-- Dropdown Structure -->
             <ul id="user-dropdown" class="dropdown-content" style="top: 60px !important;">
+                <!-- User Merchant Selector (if user is has the owner relationship)  -->
+                <?
+                $merchants = Merchant::getAllUserMerchants($this->user->id);
+                if ($merchants): 
+                ?>
+                <li >
+                    <select id="user-merchant-select" class="browser-default">
+                        <option value="">Select Merchant</option>
+                        <? foreach ($merchants as $m): ?>
+                            <option value="<?= $m['id'] ?>" <?= (get_var('merchant_id') == $m['id']) ? 'selected' : '' ?>><?= $m['id'] . ' - ' . htmlspecialchars($m['business_name']) ?></option>
+                        <? endforeach; ?>
+                    </select>
+                </li>
+
+                <script>
+                    $(document).ready(function() {
+                        // MaterializeCss initialize #user-merchant-select
+                        $('#user-merchant-select').formSelect();
+
+                        $('#user-merchant-select').on('change', function() {
+                            const url = new URL(window.location.href);
+                            if (this.value == '') {
+                                // set this.value (select) to current url merchant_id to match URL
+                                this.value = url.searchParams.get('merchant_id');                                
+                                return;
+                            }
+                            // return the current URL with only "&view&merchant_id&p" param
+                            url.searchParams.set('merchant_id', this.value);
+                            // Remove all other query params except "view", "merchant_id", and "p"
+                            const allowedParams = ['app', 'view', 'merchant_id', 'p'];
+                            for (const param of url.searchParams.keys()) {
+                                if (!allowedParams.includes(param)) {
+                                    url.searchParams.delete(param);
+                                }
+                            }
+                            loading(5);
+                            window.location.href = url.toString();
+                        });
+
+                     });
+                </script>
+                <? endif; ?>
+
+                <!-- My CloudEats -->
                 <li>
                     <a href="/?app=neighborhub&view=customer&p=dashboard" class="" style="color: var(--primary-color);">
                         <i class="fas fa-receipt"></i> My CloudEats
@@ -233,6 +326,9 @@ if ($isUserLoggedIn) {
                     <li><a href="?app=neighborhub&p=dashboard&view=admin" title="Admin Dashboard (<?= htmlspecialchars($username) ?>)"><i class="material-icons">settings</i>Admin</a></li>
                 <?php endif; ?>
 
+                <!-- Customer Settings Link -->
+                <li><a href="?app=neighborhub&view=customer&p=settings"><i class="material-icons">settings</i>Settings</a></li>
+
 
                 <!-- Logout Link -->
                 <li><a href="/?app=auth&action=logout&redirect=<?= $_SERVER['REQUEST_URI'] ?>" class="logout-btn" title="Log out (<?= htmlspecialchars($username) ?>)"><i class="material-icons">exit_to_app</i>Logout</a></li>
@@ -331,6 +427,7 @@ if ($isUserLoggedIn) {
     }
 
     .notification-dropdown-item {
+        position: relative;
         display: flex;
         gap: 0.75rem;
         padding: 0.75rem 1rem;
@@ -617,6 +714,7 @@ if ($isUserLoggedIn) {
                                 badge.textContent = Math.min(count, 99);
                                 badge.style.display = count > 0 ? 'flex' : 'none';
                                 badge.setAttribute('data-count', count);
+                                badge.setAttribute('data-notification-badge', '');
                             }
                         }
                     }
@@ -708,4 +806,287 @@ if ($isUserLoggedIn) {
     } else {
         NotificationUI.init();
     }
+</script>
+
+<script>
+    /**
+     * Courier Sidenav Controller
+     */
+    window.CourierSidenavController = {
+        courierId: null,
+        notificationsCache: [],
+
+        /**
+         * Initialize courier sidenav
+         */
+        init: function() {
+            // Get courier ID from badge element
+            const badge = document.getElementById('courier-header-notification-badge');
+            if (!badge) return;
+
+            this.courierId = badge.getAttribute('data-courier-id');
+            if (!this.courierId) return;
+
+            //console.log('[Neighborhub] Initializing CourierSidenavController with courier_id:', this.courierId);
+
+            // Setup sidenav
+            this.setupSidenav();
+
+            // Setup event listeners
+            this.setupEventListeners();
+
+            // Load initial notifications
+            this.loadNotificationPreviews();
+
+            // Listen to polling system for real-time updates
+            if (window.systemStatePoller) {
+                //console.log('[Neighborhub] CourierSidenav: Listening to SystemStatePoller');
+                window.systemStatePoller.courierSidenavController = this;
+            }
+        },
+
+        /**
+         * Setup sidenav initialization
+         */
+        setupSidenav: function() {
+            const sidenavEl = document.getElementById('courier-slide-out');
+            if (!sidenavEl) return;
+
+            const instance = M.Sidenav.init(sidenavEl, {
+                edge: 'right',
+                outDuration: 200,
+                draggable: false,
+                autoOpen: false,
+                onOpenStart: () => {
+                    document.querySelector('.courier-sidenav-trigger').setAttribute('aria-expanded', 'true');
+                },
+                onCloseStart: () => {
+                    document.querySelector('.courier-sidenav-trigger').setAttribute('aria-expanded', 'false');
+                },
+            });
+
+            //console.log('[Neighborhub] Courier sidenav initialized');
+        },
+
+        /**
+         * Setup event listeners
+         */
+        setupEventListeners: function() {
+            const closeBtn = document.querySelector('.courier-sidenav-close');
+            const trigger = document.querySelector('.courier-sidenav-trigger');
+            const dashboardLink = document.getElementById('courier-dashboard-link');
+            const viewAllLink = document.getElementById('courier-view-all-notifications');
+
+            if (closeBtn) {
+                closeBtn.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    const instance = M.Sidenav.getInstance(document.getElementById('courier-slide-out'));
+                    if (instance) instance.close();
+                });
+            }
+
+            if (trigger) {
+                trigger.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    const instance = M.Sidenav.getInstance(document.getElementById('courier-slide-out'));
+                    if (instance) {
+                        if (instance.isOpen) {
+                            instance.close();
+                        } else {
+                            instance.open();
+                            // Load notifications when opening
+                            this.loadNotificationPreviews();
+                        }
+                    }
+                });
+            }
+
+            if (dashboardLink) {
+                dashboardLink.href = `/?app=neighborhub&view=courier&p=dashboard&courier_id=${this.courierId}`;
+            }
+
+            if (viewAllLink) {
+                viewAllLink.href = `/?app=neighborhub&view=courier&p=notifications_center&courier_id=${this.courierId}`;
+            }
+        },
+
+        /**
+         * Load and display notification previews
+         */
+        loadNotificationPreviews: function() {
+            mb.ajax({
+                url: '/?api=neighborhub&action=get_notifications',
+                type: 'POST',
+                data: JSON.stringify({
+                    user_type: 'courier',
+                    courier_id: this.courierId,
+                    status: 'all',
+                    limit: 5,
+                    offset: 0
+                }),
+                success: (response) => {
+                    if (response.success && response.data) {
+                        this.notificationsCache = response.data;
+                        this.renderNotificationPreviews(response.data);
+                    }
+                },
+                error: (error) => {
+                    console.error('[Neighborhub] Failed to load courier notification previews:', error);
+                }
+            });
+        },
+
+        /**
+         * Render notification previews
+         */
+        renderNotificationPreviews: function(notifications) {
+            const container = document.getElementById('courier-notifications-preview');
+            if (!container) return;
+
+            if (!notifications || notifications.length === 0) {
+                container.innerHTML = `
+                    <li style="padding: 1rem; text-align: center; color: var(--gray-500);">
+                        <i class="material-icons" style="font-size: 2rem; opacity: 0.5;">notifications_none</i>
+                        <p style="font-size: 0.85rem; margin: 0.5rem 0 0 0;">No notifications</p>
+                    </li>
+                `;
+                return;
+            }
+
+            container.innerHTML = notifications.map(notif => `
+                <li style="border-bottom: 1px solid var(--gray-200); padding: 0;">
+                    <a href="${notif.action_url || '#'}" 
+                       style="display: block; padding: 0.75rem 1rem; color: inherit; text-decoration: none; transition: background-color 150ms ease;"
+                       onmouseover="this.style.backgroundColor = 'var(--gray-100)'"
+                       onmouseout="this.style.backgroundColor = 'transparent'">
+                        <div style="display: flex; gap: 0.75rem;">
+                            <div style="flex-shrink: 0;">
+                                <i class="material-icons" style="font-size: 1.25rem; color: ${this.getPriorityColor(notif.priority)}; margin-top: 2px;">
+                                    ${this.getIconForType(notif.notification_type)}
+                                </i>
+                            </div>
+                            <div style="flex: 1; min-width: 0;">
+                                <div style="font-weight: ${notif.status === 'unread' ? '600' : '500'}; font-size: 0.9rem; color: var(--gray-900); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                                    ${this.escapeHtml(notif.title)}
+                                </div>
+                                <div style="font-size: 0.8rem; color: var(--gray-600); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                                    ${this.escapeHtml(notif.message)}
+                                </div>
+                                <div style="font-size: 0.75rem; color: var(--gray-500); margin-top: 4px;">
+                                    ${this.formatTime(notif.created_at)}
+                                </div>
+                            </div>
+                            ${notif.status === 'unread' ? '<div style="width: 8px; height: 8px; border-radius: 50%; background-color: var(--primary-color); flex-shrink: 0; margin-top: 6px;"></div>' : ''}
+                        </div>
+                    </a>
+                </li>
+            `).join('');
+
+            this.updateLastUpdateTime();
+        },
+
+        /**
+         * Handle new notification from polling system
+         */
+        onPolledNotification: function(notification) {
+            console.log('[Neighborhub] CourierSidenav: Received polled notification:', notification);
+            // Reload notification previews
+            this.loadNotificationPreviews();
+        },
+
+        /**
+         * Update last update time
+         */
+        updateLastUpdateTime: function() {
+            const timeEl = document.getElementById('courier-sidenav-last-update');
+            if (timeEl) {
+                timeEl.textContent = this.formatTime(new Date());
+            }
+        },
+
+        /**
+         * Get priority color
+         */
+        getPriorityColor: function(priority) {
+            const colorMap = {
+                'urgent': '#ff5252',
+                'high': '#ff9800',
+                'normal': '#2196F3',
+                'low': '#4CAF50'
+            };
+            return colorMap[priority] || '#2196F3';
+        },
+
+        /**
+         * Get icon for notification type
+         */
+        getIconForType: function(type) {
+            const iconMap = {
+                'delivery_assigned': 'local_shipping',
+                'delivery_ready': 'package',
+                'delivery_route': 'directions',
+                'delivery_complete': 'check_circle',
+                'delivery_issue': 'warning',
+                'order_status_update': 'info',
+                'courier_online': 'store'
+            };
+            return iconMap[type] || 'notifications';
+        },
+
+        /**
+         * Format time
+         */
+        formatTime: function(timestamp) {
+            const now = new Date();
+            const date = new Date(timestamp);
+            const diff = now - date;
+
+            const minutes = Math.floor(diff / 60000);
+            const hours = Math.floor(diff / 3600000);
+            const days = Math.floor(diff / 86400000);
+
+            if (minutes < 1) return 'just now';
+            if (minutes < 60) return `${minutes}m ago`;
+            if (hours < 24) return `${hours}h ago`;
+            if (days < 7) return `${days}d ago`;
+
+            return date.toLocaleDateString('en-US', {
+                month: 'short',
+                day: 'numeric'
+            });
+        },
+
+        /**
+         * Escape HTML
+         */
+        escapeHtml: function(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+    };
+
+    // Initialize on document ready
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', () => window.CourierSidenavController.init());
+    } else {
+        window.CourierSidenavController.init();
+    }
+
+    // Initialize SystemStatePoller for notification badge updates (customer, merchant, courier)
+    document.addEventListener('DOMContentLoaded', function() {
+        // Only initialize poller if polling.js is loaded
+        if (typeof SystemStatePoller !== 'undefined') {
+            const userId = <?php echo $isUserLoggedIn ? (int)$_SESSION['user']['id'] : 0; ?>;
+            
+            if (userId) {
+                // Initialize unified poller that gets customer notifications (and merchant/courier if applicable)
+                // Only create one instance - reuse if already exists
+                if (!window.systemStatePoller) {
+                    window.systemStatePoller = new SystemStatePoller('unified', userId);
+                    //console.log('[Neighborhub] SystemStatePoller initialized from header_right for user:', userId);
+                }
+            }
+        }
+    });
 </script>

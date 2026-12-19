@@ -49,6 +49,34 @@ $activeDelivery = $hasActiveDelivery ? $activeDeliveries[0] : null;
                     </p>
                 </div>
                 <div style="display: flex; gap: 1rem; align-items: center;">
+                    <a href="/?app=neighborhub&view=courier&p=notifications_center&courier_id=<?php echo intval($courierId); ?>" class="nh-btn nh-btn-secondary nh-btn-sm" title="View notifications" style="position: relative;">
+                        <i class="fas fa-bell"></i> Notifications
+                        <span class="badge red white-text" 
+                            id="courier-sidenav-notification-badge"
+                            data-notification-badge 
+                            data-courier-id="<?php echo intval($courierId); ?>"
+                            style="
+                                position: absolute;
+                                top: -4px;
+                                right: -4px;
+                                font-size: 11px;
+                                font-weight: 700;
+                                min-width: 20px;
+                                height: 20px;
+                                line-height: 20px;
+                                padding: 0;
+                                border-radius: 50%;
+                                display: none;
+                                align-items: center;
+                                justify-content: center;
+                                border: 2px solid white;
+                                box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+                                z-index: 10;
+                            "
+                            data-count="0">
+                            0
+                        </span>
+                    </a>
                     <a href="/?app=neighborhub&p=reports&view=courier" class="nh-btn nh-btn-secondary nh-btn-sm">
                         Reports
                     </a>
@@ -570,6 +598,11 @@ $activeDelivery = $hasActiveDelivery ? $activeDeliveries[0] : null;
     // Auto-launch the broadcaster tower on load if a delivery route is currently running
     document.addEventListener('DOMContentLoaded', function() {
         window.neighborhubPoller = new NeighborhubPoller('courier', <?php echo intval($courierId); ?>);
+        
+        // Initialize system state polling for courier notifications and status
+        const systemStatePoller = new SystemStatePoller('courier', <?php echo intval($userId); ?>);
+        systemStatePoller.courierId = <?php echo intval($courierId); ?>;
+        window.systemStatePoller = systemStatePoller;
 
         startLocationTracking();
 

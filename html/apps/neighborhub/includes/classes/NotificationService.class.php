@@ -20,20 +20,22 @@ class NotificationService
     public static function notifyMerchantScheduledOrderPlaced($merchantId, $orderId, $customerId)
     {
         try {
+            $merchant = Merchant::getMerchantById($merchantId);
+
             // Get order details
-            $order = Order::getById($orderId);
+            $order = Order::getOrderById($orderId);
             if (!$order) {
                 return false;
             }
 
             // Get customer details
-            $customer = Customer::getById($customerId);
+            $customer = Customer::getCustomerById($customerId, 'array');
             if (!$customer) {
                 return false;
             }
 
             // Get merchant user ID (admin user of the merchant)
-            $merchantUser = Merchant::getPrimaryUser($merchantId);
+            $merchantUser = User::getById($merchant->user_id);
             if (!$merchantUser) {
                 return false;
             }
@@ -50,7 +52,7 @@ class NotificationService
             ];
 
             return Notification::create(
-                $merchantUser['user_id'],
+                $merchantUser->id,
                 'merchant',
                 'scheduled_order_placed',
                 $title,
@@ -79,13 +81,13 @@ class NotificationService
     {
         try {
             // Get order details
-            $order = Order::getById($orderId);
+            $order = Order::getOrderById($orderId);
             if (!$order) {
                 return false;
             }
 
             // Get customer user ID
-            $customer = Customer::getById($customerId);
+            $customer = Customer::getCustomerById($customerId);
             if (!$customer) {
                 return false;
             }
@@ -130,13 +132,13 @@ class NotificationService
     {
         try {
             // Get order details
-            $order = Order::getById($orderId);
+            $order = Order::getOrderById($orderId);
             if (!$order) {
                 return false;
             }
 
             // Get customer user ID
-            $customer = Customer::getById($customerId);
+            $customer = Customer::getCustomerById($customerId, 'array');
             if (!$customer) {
                 return false;
             }
@@ -183,13 +185,13 @@ class NotificationService
     {
         try {
             // Get order details
-            $order = Order::getById($orderId);
+            $order = Order::getOrderById($orderId);
             if (!$order) {
                 return false;
             }
 
             // Get customer user ID
-            $customer = Customer::getById($customerId);
+            $customer = Customer::getCustomerById($customerId);
             if (!$customer) {
                 return false;
             }
@@ -221,6 +223,7 @@ class NotificationService
             return false;
         }
     }
+    
 
     /**
      * Format a datetime string for user display

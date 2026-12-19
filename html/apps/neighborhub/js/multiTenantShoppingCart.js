@@ -231,18 +231,51 @@ class ShoppingCart {
     return items;
   }
 
+  getDeliveryLocationStatus() {
+    const coordinate = (value, limit) => {
+      if ((typeof value !== "string" && typeof value !== "number") || String(value).trim() === "") return null;
+      const number = Number(value);
+      return Number.isFinite(number) && Math.abs(number) <= limit ? number : null;
+    };
+    const address = ($("#nh-cart-address-string").val() || "").trim();
+    const lat = coordinate($("#nh-cart-lat").val(), 90);
+    const lon = coordinate($("#nh-cart-lon").val(), 180);
+    if (!address || lat === null || lon === null) return { state: "missing" };
+
+    let merchantLat = coordinate(this.merchant.latitude, 90);
+    let merchantLon = coordinate(this.merchant.longitude, 180);
+    if (merchantLat === null || merchantLon === null) {
+      const item = Object.values(this.cart.items).find((entry) =>
+        entry.merchant_id == this.merchant.id &&
+        coordinate(entry.merchant_lat, 90) !== null &&
+        coordinate(entry.merchant_lon, 180) !== null
+      );
+      merchantLat = item ? coordinate(item.merchant_lat, 90) : null;
+      merchantLon = item ? coordinate(item.merchant_lon, 180) : null;
+    }
+
+    const maxValue = this.merchant.delivery_max_distance;
+    const maxDistance = maxValue === null || maxValue === undefined || String(maxValue).trim() === ""
+      ? NaN : Number(maxValue);
+    if (merchantLat === null || merchantLon === null || !Number.isFinite(maxDistance) || maxDistance < 0) {
+      return { state: "unavailable" };
+    }
+
+    const distance = this.calculateDistance(merchantLat, merchantLon, lat, lon);
+    return {
+      state: distance > maxDistance ? "out_of_range" : "eligible",
+      distance, maxDistance, merchantLat, merchantLon, lat, lon,
+    };
+  }
+
   getTotals() {
     let subtotal = 0;
     let count = 0;
     let uniqueMerchants = new Set();
 
-    let merchantCoordinates = {};
     let distanceMi = 0;
     let deliveryFee = 0;
     let deliveryFeeCalc = null;
-
-    let custLat = parseFloat($("#nh-cart-lat").val());
-    let custLon = parseFloat($("#nh-cart-lon").val());
 
     // 1. Calculate Subtotal from cart items
     for (const key in this.cart.items) {
@@ -250,10 +283,6 @@ class ShoppingCart {
       if (item.merchant_id == this.merchant.id) {
         subtotal += item.unit_price * item.quantity;
         count += item.quantity;
-        merchantCoordinates[item.merchant_id] = {
-          lat: parseFloat(item.merchant_lat),
-          lon: parseFloat(item.merchant_lon),
-        };
       }
       uniqueMerchants.add(item.merchant_id);
     }
@@ -261,22 +290,19 @@ class ShoppingCart {
     // 2. Delivery Fee Calculation
     if (
       !this.deliveryDisabled &&
-      $("#nh-cart-delivery-toggle").is(":checked")
+      $("#nh-cart-delivery-toggle").is(":checked") &&
+      count > 0
     ) {
-      for (const key in merchantCoordinates) {
-        const merchantCoord = merchantCoordinates[key];
-        if (!merchantCoord || isNaN(merchantCoord.lat) || isNaN(custLat)) {
-          continue;
-        }
-
+      const location = this.getDeliveryLocationStatus();
+      if (location.state === "eligible" || location.state === "out_of_range") {
         deliveryFeeCalc = this.calculateClientDeliveryFee(
-          merchantCoord.lat,
-          merchantCoord.lon,
-          custLat,
-          custLon,
+          location.merchantLat,
+          location.merchantLon,
+          location.lat,
+          location.lon,
         );
-        deliveryFee += deliveryFeeCalc.fee;
-        distanceMi += deliveryFeeCalc.distanceMi;
+        deliveryFee = deliveryFeeCalc.fee;
+        distanceMi = location.distance;
       }
     }
 
@@ -378,41 +404,35 @@ class ShoppingCart {
       $('[id="nh-cart-delivery-fields"]').css("display", "none");
     }
 
-    let address = $('[id="nh-cart-address-string"]').val();
-    if (
-      !address.length ||
-      Number(totals.distanceMi) >= Number(this.merchant.delivery_max_distance)
-    ) {
-      $(".nh-cart-delivery-distance-mi").html(totals.distanceMi + " mi ");
+    const address = $('[id="nh-cart-address-string"]').val() || "";
+    const location = this.getDeliveryLocationStatus();
+    const $summary = $('[id="nh-cart-delivery-summary-box"]');
+    if (location.state === "missing") {
+      $summary.stop(true, true).hide();
+      $(".nh-cart-delivery-distance-mi").text("Select an address");
       $(".nh-cart-delivery-fee").hide();
-      let btn = $(
-        '<a href="#!" onclick="NHCart.verifyLocation()">(set delivery address)</button>',
-      );
-      $(".nh-cart-delivery-distance-mi").append(btn);
-      $('[id="nh-summary-address-text"]').html(
-        "Distance cannot exceed " +
-          this.merchant.delivery_max_distance +
-          " miles.  Please select a delivery location within " +
-          this.merchant.delivery_max_distance +
-          " miles.",
-      );
-      $('[id="nh-cart-delivery-summary-box"]').slideDown();
     } else {
-      $(".nh-cart-delivery-distance-mi").text("(" + totals.distanceMi + " mi)");
-      //$(".nh-cart-delivery-distance-mi").html("");
-      $(".nh-cart-delivery-fee").show();
-      $('[id="nh-cart-delivery-summary-box"]')
-        .html(`<strong>Delivery To:</strong> <span id="nh-summary-address-text" class="grey-text text-darken-2">${address}</span><br>
-          <span style="font-size:11px; color:#9e9e9e; font-family:monospace;" id="nh-summary-coords-text"></span>`);
-      // Update Sidebar summaries dynamically
+      $('[id="nh-summary-address-text"]').text(address);
       $('[id="nh-summary-coords-text"]').text(
         `GPS Coordinate Markers: ${$('[id="nh-cart-lat"]').val()}, ${$('[id="nh-cart-lon"]').val()}`,
       );
-      $('[id="nh-cart-delivery-summary-box"]').slideDown();
-
-      $('[id="nh-cart-verify-location-btn"]').html(
-        '<i class="fas fa-check-circle left"></i> Change Address / Pin Location',
+      const warning = location.state === "unavailable"
+        ? "Unable to validate delivery distance for this merchant."
+        : location.state === "out_of_range"
+          ? `This address is outside the ${location.maxDistance} mile delivery range. Please select another address.`
+          : "";
+      $('[id="nh-summary-distance-message"]').text(warning).toggle(!!warning);
+      $(".nh-cart-delivery-distance-mi").text(
+        location.distance === undefined ? "" : `(${location.distance.toFixed(2)} mi)`,
       );
+      $(".nh-cart-delivery-fee").toggle(location.state === "eligible");
+      $summary.stop(true, true).show();
+
+      if (location.state === "eligible" && !$("#nh-cart-location-select").length) {
+        $('[id="nh-cart-verify-location-btn"]').html(
+          '<i class="fas fa-check-circle left"></i> Change Address / Pin Location',
+        );
+      }
     }
 
     $(".nh-cart-subtotal-display").text("$" + totals.subtotal);
@@ -544,15 +564,9 @@ class ShoppingCart {
   }
 
   flagDistanceIneligableMerchants() {
-    let delivery_loc = {
-      lat: $("#nh-cart-lat").val(),
-      lon: $("#nh-cart-lon").val(),
-    };
-    if (!delivery_loc.lat.length || !delivery_loc.lat.length) return;
-
-    this.distanceIneligibleMerchants = this.getIneligibleDeliveryMerchants(
-      delivery_loc.lat,
-      delivery_loc.lon,
-    );
+    const location = this.getDeliveryLocationStatus();
+    this.distanceIneligibleMerchants = location.state === "out_of_range"
+      ? [{ id: this.merchant.id, name: this.merchant.business_name || `Merchant #${this.merchant.id}`, distance: location.distance.toFixed(1) }]
+      : [];
   }
 }

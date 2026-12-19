@@ -91,27 +91,28 @@ class Notification
     {
         try {
             $db = App::getInstance()->db;
-            
+                        
             if ($status === 'all') {
                 $stmt = $db->prepare(
                     "SELECT * FROM neighborhub_notifications 
                     WHERE recipient_id = ? AND recipient_type = ?
-                    ORDER BY created_at DESC
+                    ORDER BY created_at DESC, id DESC
                     LIMIT ? OFFSET ?"
                 );
+                $stmt->execute([$recipientId, $recipientType, $limit, $offset]);
             } else {
                 $stmt = $db->prepare(
                     "SELECT * FROM neighborhub_notifications 
                     WHERE recipient_id = ? AND recipient_type = ? AND status = ?
-                    ORDER BY created_at DESC
+                    ORDER BY created_at DESC, id DESC
                     LIMIT ? OFFSET ?"
                 );
                 $stmt->execute([$recipientId, $recipientType, $status, $limit, $offset]);
-                return $stmt->fetchAll(PDO::FETCH_ASSOC);
             }
 
-            $stmt->execute([$recipientId, $recipientType, $limit, $offset]);
-            return $stmt->fetchAll(PDO::FETCH_ASSOC);
+            $result = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+            return $result;
         } catch (Exception $e) {
             error_log("Notification::getForUser() error: " . $e->getMessage());
             return [];
@@ -138,6 +139,39 @@ class Notification
             return $result['count'] ?? 0;
         } catch (Exception $e) {
             error_log("Notification::getUnreadCount() error: " . $e->getMessage());
+            return 0;
+        }
+    }
+
+    /**
+     * Mark a notification as read
+     *
+     * @param int $notificationId
+     * @return bool
+     */
+    public static function getCountByStatus($recipientId, $recipientType, $status = 'all')
+    {
+        try {
+            $db = App::getInstance()->db;
+            
+            if ($status === 'all') {
+                $stmt = $db->prepare(
+                    "SELECT COUNT(*) as count FROM neighborhub_notifications 
+                    WHERE recipient_id = ? AND recipient_type = ?"
+                );
+                $stmt->execute([$recipientId, $recipientType]);
+            } else {
+                $stmt = $db->prepare(
+                    "SELECT COUNT(*) as count FROM neighborhub_notifications 
+                    WHERE recipient_id = ? AND recipient_type = ? AND status = ?"
+                );
+                $stmt->execute([$recipientId, $recipientType, $status]);
+            }
+            
+            $result = $stmt->fetch(PDO::FETCH_ASSOC);
+            return $result['count'] ?? 0;
+        } catch (Exception $e) {
+            error_log("Notification::getCountByStatus() error: " . $e->getMessage());
             return 0;
         }
     }

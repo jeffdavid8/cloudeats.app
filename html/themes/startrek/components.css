@@ -599,6 +599,14 @@ input.valid:not([type]), input.valid:not([type]):focus, input.valid[type="text"]
     background: linear-gradient(180deg, var(--lcars-blue) 0%, var(--lcars-purple) 100%);
     box-shadow: var(--glow-intensity) var(--lcars-blue);
 }
+/* Firefox-only fallback so Chrome/Edge keep the gradient & glow */
+@supports (-moz-appearance: none) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--lcars-orange) var(--panel-dark);
+  }
+}
+
 
 .lcars-console {
   max-width: 480px;

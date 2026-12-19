@@ -74,9 +74,11 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
         <div class="valign-wrapper" style="justify-content: space-between; margin-bottom: 1.5rem; flex-wrap: wrap; gap: 1rem;">
           <h2 style="margin: 0;">Your Order History</h2>
           <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+            <? /* 
             <a href="/?app=neighborhub&view=customer&p=scheduled_orders" class="btn waves-effect waves-light orange" title="View your scheduled orders">
               <i class="fas fa-clock left"></i> Scheduled Orders
             </a>
+            */ ?>
             <a href="/?app=neighborhub&p=reports&view=customer" class="btn waves-effect waves-light teal">
               <i class="material-icons left">file_download</i> Reports & Exports
             </a>
@@ -93,6 +95,7 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
               <select id="status-filter" onchange="filterOrders()" class="browser-default" style="background: #222; color: #fff; border: 1px solid #444; padding: 8px; border-radius: 4px;">
                 <option value="ALL">All Order Statuses</option>
                 <option value="ACTIVE">In Progress / Active</option>
+                <option value="SCHEDULED_PENDING">Scheduled / Waiting</option>
                 <option value="DELIVERED">Delivered / Completed</option>
                 <option value="CANCELLED">Cancelled</option>
               </select>
@@ -371,6 +374,14 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
         </div>
 
         ${Number(order.sandbox_mode) === 1 ? '<div class="nh-alert nh-alert-info" style="margin-bottom: 1rem;"><p class="nh-alert-message"><strong>Sandbox order:</strong> No payment was collected. The processing fee shown in the checkout total was simulated.</p></div>' : ''}
+        
+        ${order.scheduled_for ? `<div style="background: #fff3e0; border-radius: var(--border-radius-base); padding: 1rem; margin-bottom: 1rem; border-left: 4px solid #ff9800;">
+            <strong style="color: #e65100;">Scheduled for:</strong>
+            <span style="color: #666; margin-left: 0.5rem;">${new Date(order.scheduled_for).toLocaleString()}</span>
+        </div>` : (order.state === 'SCHEDULED_PENDING' ? `<div style="background: #fff3e0; border-radius: var(--border-radius-base); padding: 1rem; margin-bottom: 1rem; border-left: 4px solid #ff9800;">
+            <strong style="color: #e65100;">⏱ Scheduled for:</strong>
+            <span style="color: #666; margin-left: 0.5rem;">ASAP when merchant comes online</span>
+        </div>` : '')}
         
         <div style="background: var(--gray-50); border-radius: var(--border-radius-base); padding: 1.5rem; margin-bottom: 2rem;">
             <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 1.5rem;">

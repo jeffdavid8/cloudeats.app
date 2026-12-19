@@ -77,22 +77,42 @@ if ($isUserLoggedIn) {
     <? } ?>
 
     <?php if ($isUserLoggedIn): ?>
-        <!-- User Profile Dropdown -->
+        <!-- User Profile Dropdown with Notifications Badge -->
         <li>
             <!-- Dropdown Trigger -->
             <a class="dropdown-trigger user-badge" title="Logged in (<?= htmlspecialchars($username) ?>)" href="#!" data-target="user-dropdown" style="color: inherit; min-width: auto; position: relative;">
                 <?php if (!empty($_SESSION['user']['profilePicture'])): ?>
                     <img src="<?= htmlspecialchars($_SESSION['user']['profilePicture']) ?>" alt="Profile Picture" class="circle responsive-img" style="width: 32px; height: 32px; margin-top: 9px;">
+                    <!-- User Notification Badge -->
+                    <span class="user-notification-badge badge red white-text" data-notification-badge style="display: none; position: absolute; top: -5px; right: -8px; font-size: 11px; font-weight: 700; min-width: 20px; height: 20px; line-height: 20px; padding: 0; border-radius: 50%; text-align: center;">0</span>
                     <i class="material-icons right hide-on-small-only" style="margin-right: 0; margin-left: 0; position: relative; right: 10px; top: 13px;">arrow_drop_down</i>
                 <?php else: ?>
-                    <i class="material-icons">account_circle</i>
-                    <i class="material-icons right hide-on-small-only" style="margin-right: 0; margin-left: 0; position: absolute;
-  right: 0px; top: 10px; font-size: 1.3rem;">arrow_drop_down</i>
+                    <i class="material-icons" data-notification-icon style="position: relative;">account_circle</i>
+                    <!-- User Notification Badge -->
+                    <span class="user-notification-badge badge red white-text" data-notification-badge style="display: none; position: absolute; top: -8px; right: -8px; font-size: 11px; font-weight: 700; min-width: 20px; height: 20px; line-height: 20px; padding: 0; border-radius: 50%; text-align: center;">0</span>
+                    <i class="material-icons right hide-on-small-only" style="margin-right: 0; margin-left: 0; position: absolute; right: 0px; top: 10px; font-size: 1.3rem;">arrow_drop_down</i>
                 <?php endif; ?>
             </a>
 
             <!-- Dropdown Structure -->
             <ul id="user-dropdown" class="dropdown-content" style="top: 60px !important;">
+
+                <!-- Notifications Link (New) -->
+                <li>
+                    <a href="/?app=neighborhub&p=notifications_center&view=customer" 
+                       class="user-menu-notifications" 
+                       title="View all notifications"
+                       style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;">
+                        <span style="display: flex; align-items: center; gap: 0.75rem;">
+                            <i class="material-icons" style="font-size: 1.25rem;">notifications</i>
+                            <span>Notifications</span>
+                        </span>
+                        <span class="user-notification-count" style="font-size: 0.65rem; padding: 0.2rem 0.5rem; min-width: 20px; height: auto; line-height: 1.4; text-align: center; border-radius: 10px; color: var(--gray-700);">0</span>
+                    </a>
+                </li>
+
+                <!-- Divider -->
+                <li class="divider" role="separator"></li>
 
                 <!-- ============================================================================
                      NEIGHBORHUB DYNAMIC ROLE SWITCHING MATRIX
@@ -227,6 +247,27 @@ if ($isUserLoggedIn) {
     <li class="hide-on-small-only"><a href="javascript: void(0);" onclick="mb.toggleNightMode();"><i class="fas fa-lightbulb"></i></a></li>
 
 </ul>
+
+<!-- Initialize SystemStatePoller for Customer Notifications -->
+<?php if ($isUserLoggedIn): ?>
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    // Only initialize poller if polling.js is loaded
+    if (typeof SystemStatePoller !== 'undefined') {
+        const userId = <?php echo (int)$this->user->id; ?>;
+        const merchantId = <?php echo isset($merchant) && !empty($merchant->id) ? (int)$merchant->id : 0; ?>;
+        
+        // Initialize unified poller that gets BOTH customer and merchant notifications
+        // Poller will automatically pass merchant_id if available
+        if (!window.systemStatePoller) {
+            window.systemStatePoller = new SystemStatePoller('unified', userId);
+            // Store merchant ID for the poller to use in API requests
+            window.systemStatePoller.merchantId = merchantId;
+        }
+    }
+});
+</script>
+<?php endif; ?>
 
 <!-- Inline Styles for Dropdown Enhancement -->
 <style>

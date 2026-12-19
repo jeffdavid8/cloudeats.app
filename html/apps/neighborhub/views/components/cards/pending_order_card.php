@@ -54,7 +54,12 @@ if (!defined('MB_RUNNING')) exit;
     <div class="nh-order-items">
       <?php foreach ($order['items'] as $item): ?>
         <div class="nh-order-item">
-          <span class="nh-order-item-name"><?php echo htmlspecialchars($item['product_name']); ?></span>
+          <span class="nh-order-item-name">
+            <?php echo htmlspecialchars($item['product_name']); 
+            if (!empty($item['inactive_category']) && $item['inactive_category']): ?>
+              <span style="margin-left: 8px; background: #ff9800; color: white; padding: 2px 6px; border-radius: 3px; font-size: 0.7rem; font-weight: bold;">⚠ INACTIVE CATEGORY</span>
+            <?php endif; ?>
+          </span>
           <span class="nh-order-item-quantity" style="padding: 0 4px;">x<?php echo intval($item['quantity']); ?></span>
           <span class="nh-order-item-price">$<?php echo number_format(floatval($item['price_at_order']), 2); ?></span>
         </div>
