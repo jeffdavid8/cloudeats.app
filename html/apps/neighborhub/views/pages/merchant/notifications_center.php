@@ -57,7 +57,7 @@ $merchant = $this->get('merchant');
                 <i class="material-icons">chevron_left</i>
             </button>
             <div style="display: flex; align-items: center; gap: 0.5rem;">
-                <select id="page-selector-top" onchange="MerchantNotificationCenter.goToPage(parseInt(this.value))" style="padding: 0.5rem; border-radius: 4px; border: 1px solid var(--gray-300); background-color: white; color: black; cursor: pointer; min-width: 120px;">
+                <select id="page-selector-top" onchange="MerchantNotificationCenter.goToPage(parseInt(this.value))">
                     <option value="1">Page 1</option>
                 </select>
                 <span id="pagination-info-top" style="min-width: 100px; text-align: center; color: var(--gray-700); white-space: nowrap;">
@@ -84,7 +84,7 @@ $merchant = $this->get('merchant');
                 <i class="material-icons">chevron_left</i>
             </button>
             <div style="display: flex; align-items: center; gap: 0.5rem;">
-                <select id="page-selector" onchange="MerchantNotificationCenter.goToPage(parseInt(this.value))" style="padding: 0.5rem; border-radius: 4px; border: 1px solid var(--gray-300); background-color: white; color: black; cursor: pointer; min-width: 120px;">
+                <select id="page-selector" onchange="MerchantNotificationCenter.goToPage(parseInt(this.value))">
                     <option value="1">Page 1</option>
                 </select>
                 <span id="pagination-info" style="min-width: 100px; text-align: center; color: var(--gray-700); white-space: nowrap;">
@@ -304,6 +304,77 @@ $merchant = $this->get('merchant');
     @keyframes spin {
         0% { transform: rotate(0deg); }
         100% { transform: rotate(360deg); }
+    }
+
+    /* Page selector dropdown styling */
+    #page-selector-top,
+    #page-selector {
+        padding: 0.5rem 0.75rem;
+        border-radius: 4px;
+        border: 1px solid var(--gray-300);
+        cursor: pointer;
+        min-width: 120px;
+        font-size: 14px;
+        font-family: inherit;
+        transition: all 150ms ease;
+    }
+
+    /* Day Mode - Light */
+    .dayMode #page-selector-top,
+    .dayMode #page-selector {
+        background-color: white;
+        color: #000;
+        border-color: #ccc;
+    }
+
+    .dayMode #page-selector-top:hover,
+    .dayMode #page-selector:hover {
+        border-color: var(--primary-color);
+        background-color: #f9f9f9;
+        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+    }
+
+    .dayMode #page-selector-top:focus,
+    .dayMode #page-selector:focus {
+        outline: none;
+        border-color: var(--primary-color);
+        box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15);
+    }
+
+    .dayMode #page-selector-top option,
+    .dayMode #page-selector option {
+        background-color: white;
+        color: #000;
+        padding: 0.5rem;
+    }
+
+    /* Night Mode - Dark */
+    .nightMode #page-selector-top,
+    .nightMode #page-selector {
+        background-color: #2a2a2a;
+        color: #e0e0e0;
+        border-color: #444;
+    }
+
+    .nightMode #page-selector-top:hover,
+    .nightMode #page-selector:hover {
+        border-color: var(--primary-color);
+        background-color: #333;
+        box-shadow: 0 2px 4px rgba(255, 255, 255, 0.05);
+    }
+
+    .nightMode #page-selector-top:focus,
+    .nightMode #page-selector:focus {
+        outline: none;
+        border-color: var(--primary-color);
+        box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.25);
+    }
+
+    .nightMode #page-selector-top option,
+    .nightMode #page-selector option {
+        background-color: #2a2a2a;
+        color: #e0e0e0;
+        padding: 0.5rem;
     }
 </style>
 
