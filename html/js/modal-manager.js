@@ -10,6 +10,9 @@ class ModalManager {
    */
   initPopStateListener() {
     window.addEventListener('popstate', () => {
+      // Skip if we're already managing the close operation (e.g., via history.back() call)
+      if (this.isClosingViaBack) return;
+      
       if (this.stack.length === 0) return;
 
       const topModalId = this.stack[this.stack.length - 1];
