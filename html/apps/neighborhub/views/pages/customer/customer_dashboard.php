@@ -268,12 +268,12 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
       });
 
       newHtml += `
-    <div class="col s12 m6 l4">
+    <div class="col s12 m6 l4" data-order-id="${order.id}">
       <div class="card nh-order-card ${isPending ? 'active-order' : ''}">
         <div class="card-content">
           <!-- Stacked Card Header -->
           <div class="order-header" style="display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-bottom: 10px;">
-            <span class="new badge ${isPending ? 'pulse' : ''}" style="background-color: ${badgeBg}; margin: 0;" data-badge-caption="">
+            <span class="new badge ${isPending ? 'pulse' : ''}" style="background-color: ${badgeBg}; margin: 0;" data-badge-caption="" data-status-badge="">
               ${escapeHtml(order.state.replace(/_/g, ' '))}
             </span>
             ${order.state === 'CANCELLED' && order.order_notes ? `<span style="color: #d32f2f; font-size: 0.75rem; font-weight: 600;">${escapeHtml(order.order_notes)}</span>` : ''}
@@ -391,6 +391,8 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
       success: function(response) {
         if (response.success && response.order) {
           console.log(response);
+          // Track the currently displayed order ID for NeighborhubPoller to know when to refresh the modal
+          window.currentDetailOrderId = orderId;
           displayOrderDetail(response);
           if (typeof loading === 'function') loading(0);
           // Use ModalManager to open the modal (handles history stack automatically)
@@ -613,6 +615,7 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
    * Close order detail modal
    */
   function closeOrderDetail() {
+    window.currentDetailOrderId = null;
     if (typeof CloudEatsModals !== 'undefined') {
       CloudEatsModals.close('order-detail-modal');
     } else {
@@ -760,8 +763,12 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
 
   document.addEventListener('DOMContentLoaded', function() {
     filterOrders();
-    startCustomerPolling();
-    //window.neighborhubPoller = new NeighborhubPoller('customer', <?php echo intval($customerId); ?>);
+    // Use NeighborhubPoller instead of custom polling for more responsive updates
+    if (typeof NeighborhubPoller !== 'undefined') {
+      window.neighborhubPoller = new NeighborhubPoller('customer', <?php echo intval($customerId); ?>);
+    } else {
+      startCustomerPolling();
+    }
   });
 
   /**
