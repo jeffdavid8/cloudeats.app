@@ -249,6 +249,49 @@ test.describe('Public Dashboard - ModalManager Implementation', () => {
     }
   });
 
+  test('should properly re-show order details modal when cancel modal closes', async ({ page }) => {
+    const detailsButtons = await page.locator('button:has-text("Details")').all();
+    
+    if (detailsButtons.length >= 1) {
+      // Open order details modal
+      await detailsButtons[0].click();
+      await page.waitForTimeout(1000);
+      
+      // Verify order details modal is visible
+      let orderModalVisible = await page.locator('#guest-order-detail-modal').isVisible();
+      expect(orderModalVisible).toBe(true);
+      
+      // Find and click cancel button
+      const cancelButtons = await page.locator('#guest-order-detail-modal button:has-text("Cancel")').all();
+      
+      if (cancelButtons.length > 0) {
+        await cancelButtons[0].click({ force: true });
+        await page.waitForTimeout(1000);
+        
+        // Verify both modals are now visible (cancel on top)
+        const cancelModalVisible = await page.locator('#cancel-guest-order-modal').isVisible();
+        expect(cancelModalVisible).toBe(true);
+        
+        // Close the cancel modal
+        const closeButton = await page.locator('#cancel-guest-order-modal button:has-text("Close")');
+        await closeButton.click({ force: true });
+        await page.waitForTimeout(500);
+        
+        // After closing cancel modal, order details modal should still be visible
+        orderModalVisible = await page.locator('#guest-order-detail-modal').isVisible();
+        expect(orderModalVisible).toBe(true);
+        
+        // Cancel modal should not be visible
+        const cancelStillVisible = await page.locator('#cancel-guest-order-modal').isVisible();
+        expect(cancelStillVisible).toBe(false);
+      } else {
+        test.skip();
+      }
+    } else {
+      test.skip();
+    }
+  });
+
   test('should properly close multiple modals via back button in LIFO order', async ({ page }) => {
     const detailsButtons = await page.locator('button:has-text("Details")').all();
     
@@ -278,6 +321,10 @@ test.describe('Public Dashboard - ModalManager Implementation', () => {
         
         let topModal = await page.evaluate(() => window.CloudEatsModals.stack[window.CloudEatsModals.stack.length - 1]);
         expect(topModal).toBe('guest-order-detail-modal');
+        
+        // Order details modal should be visible
+        const orderModalVisible = await page.locator('#guest-order-detail-modal').isVisible();
+        expect(orderModalVisible).toBe(true);
         
         // Press back button again - should close order modal
         await page.goBack();
