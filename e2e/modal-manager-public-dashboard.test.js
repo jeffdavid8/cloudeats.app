@@ -193,36 +193,101 @@ test.describe('Public Dashboard - ModalManager Implementation', () => {
   test('should handle modal stack correctly after multiple opens/closes', async ({ page }) => {
     const detailsButtons = await page.locator('button:has-text("Details")').all();
     
-    if (detailsButtons.length >= 2) {
-      // Open first modal
+    if (detailsButtons.length >= 1) {
+      // Open order details modal
       await detailsButtons[0].click();
       await page.waitForTimeout(1000);
       
       let stackSize = await page.evaluate(() => window.CloudEatsModals.stack.length);
       expect(stackSize).toBeGreaterThan(0);
       
-      // Close first modal
-      const closeButton = await page.locator('#guest-order-detail-modal button:has-text("Close")');
-      await closeButton.click({ force: true });
-      await page.waitForTimeout(500);
+      let topModal = await page.evaluate(() => window.CloudEatsModals.stack[window.CloudEatsModals.stack.length - 1]);
+      expect(topModal).toBe('guest-order-detail-modal');
       
-      stackSize = await page.evaluate(() => window.CloudEatsModals.stack.length);
-      expect(stackSize).toBe(0);
+      // Look for cancel button in modal - this test is order-dependent
+      // So we skip if no order with cancel button
+      const cancelButtons = await page.locator('#guest-order-detail-modal button:has-text("Cancel")').all();
       
-      // Open second modal
-      await detailsButtons[1].click();
+      if (cancelButtons.length > 0) {
+        // Click cancel button to open cancel modal
+        await cancelButtons[0].click({ force: true });
+        await page.waitForTimeout(1000);
+        
+        // Now we should have 2 modals in stack
+        stackSize = await page.evaluate(() => window.CloudEatsModals.stack.length);
+        expect(stackSize).toBe(2);
+        
+        // Cancel modal should be on top
+        topModal = await page.evaluate(() => window.CloudEatsModals.stack[window.CloudEatsModals.stack.length - 1]);
+        expect(topModal).toBe('cancel-guest-order-modal');
+        
+        // Close cancel modal
+        const closeCancelButton = await page.locator('#cancel-guest-order-modal button:has-text("Close")');
+        await closeCancelButton.click({ force: true });
+        await page.waitForTimeout(500);
+        
+        // Should be back to 1 modal
+        stackSize = await page.evaluate(() => window.CloudEatsModals.stack.length);
+        expect(stackSize).toBe(1);
+        
+        topModal = await page.evaluate(() => window.CloudEatsModals.stack[window.CloudEatsModals.stack.length - 1]);
+        expect(topModal).toBe('guest-order-detail-modal');
+        
+        // Close order details modal
+        const closeOrderButton = await page.locator('#guest-order-detail-modal button:has-text("Close")');
+        await closeOrderButton.click({ force: true });
+        await page.waitForTimeout(500);
+        
+        // Stack should be empty
+        stackSize = await page.evaluate(() => window.CloudEatsModals.stack.length);
+        expect(stackSize).toBe(0);
+      } else {
+        test.skip();
+      }
+    } else {
+      test.skip();
+    }
+  });
+
+  test('should properly close multiple modals via back button in LIFO order', async ({ page }) => {
+    const detailsButtons = await page.locator('button:has-text("Details")').all();
+    
+    if (detailsButtons.length >= 1) {
+      // Open order details modal
+      await detailsButtons[0].click();
       await page.waitForTimeout(1000);
       
-      stackSize = await page.evaluate(() => window.CloudEatsModals.stack.length);
-      expect(stackSize).toBeGreaterThan(0);
+      // Find and click cancel button
+      const cancelButtons = await page.locator('#guest-order-detail-modal button:has-text("Cancel")').all();
       
-      // Close second modal
-      const closeButton2 = await page.locator('#guest-order-detail-modal button:has-text("Close")');
-      await closeButton2.click({ force: true });
-      await page.waitForTimeout(500);
-      
-      stackSize = await page.evaluate(() => window.CloudEatsModals.stack.length);
-      expect(stackSize).toBe(0);
+      if (cancelButtons.length > 0) {
+        await cancelButtons[0].click({ force: true });
+        await page.waitForTimeout(1000);
+        
+        // Now have order modal + cancel modal
+        let stackSize = await page.evaluate(() => window.CloudEatsModals.stack.length);
+        expect(stackSize).toBe(2);
+        
+        // Press back button - should close cancel modal first (LIFO)
+        await page.goBack();
+        await page.waitForTimeout(500);
+        
+        // Should have 1 modal left (order modal)
+        stackSize = await page.evaluate(() => window.CloudEatsModals.stack.length);
+        expect(stackSize).toBe(1);
+        
+        let topModal = await page.evaluate(() => window.CloudEatsModals.stack[window.CloudEatsModals.stack.length - 1]);
+        expect(topModal).toBe('guest-order-detail-modal');
+        
+        // Press back button again - should close order modal
+        await page.goBack();
+        await page.waitForTimeout(500);
+        
+        stackSize = await page.evaluate(() => window.CloudEatsModals.stack.length);
+        expect(stackSize).toBe(0);
+      } else {
+        test.skip();
+      }
     } else {
       test.skip();
     }
