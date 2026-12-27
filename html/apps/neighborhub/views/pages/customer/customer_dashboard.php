@@ -155,6 +155,20 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
   var itemsPerPage = 9;
   var pollingInterval = null;
 
+  /**
+   * Initialize modal with ModalManager for proper back-button and history stack support
+   * ModalManager automatically:
+   * - Tracks open/closed modals in a stack
+   * - Syncs with browser history (popstate events)
+   * - Handles back-button navigation on mobile
+   * - Prevents duplicate modal initializations after AJAX updates
+   */
+  document.addEventListener('DOMContentLoaded', function() {
+    if (typeof CloudEatsModals !== 'undefined') {
+      CloudEatsModals.init('#order-detail-modal');
+    }
+  });
+
   function getBadgeColor(state) {
     switch (state) {
       case 'DELIVERED':
@@ -351,7 +365,12 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
           console.log(response);
           displayOrderDetail(response);
           if (typeof loading === 'function') loading(0);
-          document.getElementById('order-detail-modal').style.display = 'flex';
+          // Use ModalManager to open the modal (handles history stack automatically)
+          if (typeof CloudEatsModals !== 'undefined') {
+            CloudEatsModals.open('order-detail-modal');
+          } else {
+            document.getElementById('order-detail-modal').style.display = 'flex';
+          }
         } else {
           alert('Failed to load order details');
         }
@@ -549,7 +568,11 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
    * Close order detail modal
    */
   function closeOrderDetail() {
-    document.getElementById('order-detail-modal').style.display = 'none';
+    if (typeof CloudEatsModals !== 'undefined') {
+      CloudEatsModals.close('order-detail-modal');
+    } else {
+      document.getElementById('order-detail-modal').style.display = 'none';
+    }
   }
 
   /**
