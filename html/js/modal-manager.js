@@ -63,8 +63,14 @@ class ModalManager {
           }
 
           // Pop the matching history state if closed via overlay/close button
+          // Only do this if we're not already in a stack-based close operation
           if (!this.isClosingViaBack && history.state && history.state.modalId === modalEl.id) {
+            // Set flag to prevent popstate from closing the next modal
+            this.isClosingViaBack = true;
             history.back();
+            setTimeout(() => {
+              this.isClosingViaBack = false;
+            }, 50);
           }
 
           if (typeof customOptions.onCloseStart === 'function') {
