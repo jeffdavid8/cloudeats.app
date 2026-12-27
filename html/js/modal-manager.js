@@ -55,6 +55,9 @@ class ModalManager {
           }
           history.pushState({ modalDepth: this.stack.length, modalId: modalEl.id }, '');
 
+          // Prevent body scrolling when modal opens
+          document.body.style.overflow = 'hidden';
+
           if (typeof customOptions.onOpenStart === 'function') {
             customOptions.onOpenStart.call(this, modalEl);
           }
@@ -74,6 +77,11 @@ class ModalManager {
             setTimeout(() => {
               this.isClosingViaBack = false;
             }, 50);
+          }
+
+          // Re-enable body scrolling if no modals are open
+          if (this.stack.length === 0) {
+            document.body.style.overflow = '';
           }
 
           if (typeof customOptions.onCloseStart === 'function') {
