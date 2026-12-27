@@ -147,6 +147,33 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
   </div>
 </div>
 
+<!-- Cancel customer order modal -->
+<div id="cancel-order-modal" class="modal mb-modal-fixed" style="display: none;">
+  <div class="modal-header" style="padding: 1.5rem; border-radius: 8px 8px 0 0; display: flex; justify-content: space-between; align-items: center; width: 90%; max-width: 600px;">
+    <h3 style="margin: 0;">Cancel Order</h3>
+    <button type="button" onclick="closeCancelOrderModal()" style="background: none; border: none; font-size: 1.5rem; cursor: pointer; color: white; padding: 0; margin: 0;">✕</button>
+  </div>
+  <div class="modal-content" style="width: 90%; max-width: 600px">
+    <p style="margin: 0; color: var(--gray-500); font-size: 0.875rem;">Order Number</p>
+    <p id="cancel-order-number" style="margin: 0; font-family: monospace; font-weight: 600;"></p>
+    <p id="cancel-order-message"></p>
+    <div class="cancellation-choice" style="">
+      <p><i style="color: orange; margin-right: 0.5rem;" class="fas fa-exclamation fa-2x"></i> Sometimes merchants may not be able to accept your order immediately. You can call the merchant directly to confirm if they can fulfill your order.</p>
+      <div style="margin-top: 1rem;">
+        <a id="cancel-call-merchant-link" class="btn call-merchant-link green" href="tel:" style="margin: 0.5rem; border-radius: 4px; text-decoration: none;">
+          <i class="fas fa-phone fa-2x"></i> Call Merchant
+        </a>
+        <button type="button" class="btn red" onclick="confirmCancelOrder()" style="margin: 0.5rem;">
+          Confirm Cancellation
+        </button>
+      </div>
+    </div>
+  </div>
+  <div class="modal-footer" style="padding: 1rem; border-radius: 0 0 8px 8px; display: flex; gap: 0.5rem; justify-content: flex-end; width: 90%; max-width: 600px;">
+    <button class="btn" onclick="closeCancelOrderModal()" style="margin: 0;">Close</button>
+  </div>
+</div>
+
 <script>
   // Initial Server State
   var allOrders = <?= json_encode($customerOrders) ?>;
@@ -156,7 +183,7 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
   var pollingInterval = null;
 
   /**
-   * Initialize modal with ModalManager for proper back-button and history stack support
+   * Initialize modals with ModalManager for proper back-button and history stack support
    * ModalManager automatically:
    * - Tracks open/closed modals in a stack
    * - Syncs with browser history (popstate events)
@@ -166,6 +193,7 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
   document.addEventListener('DOMContentLoaded', function() {
     if (typeof CloudEatsModals !== 'undefined') {
       CloudEatsModals.init('#order-detail-modal');
+      CloudEatsModals.init('#cancel-order-modal');
     }
   });
 
@@ -387,6 +415,9 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
     var merchant = response.merchant;
     var statusBadgeClass = 'badge-' + order.state.toLowerCase();
 
+    // Store merchant phone globally for use in cancel modal
+    window.currentOrderMerchantPhone = merchant ? merchant.phone : '';
+
     var html = `
         <div style="margin-bottom: 2rem;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
@@ -473,23 +504,9 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
 
     if (order.state === 'PENDING' || order.state === 'PENDING_CONFIRMATION') {
       html += `
-        <button type="button" class="btn red" onclick="showContactMerchantAndCancel(${order.id})" style="margin-top: 1rem; width: 100%;">
+        <button type="button" class="btn red" onclick="showCancelOrderModal(${order.id}, '${escapeHtml(order.order_number)}', ${Number(order.sandbox_mode)})" style="margin-top: 1rem; width: 100%;">
             ${Number(order.sandbox_mode) === 1 ? 'Cancel Sandbox Order' : 'Cancel Order & Request Refund'}
         </button>
-        <div id="order-cancelation-container" style="margin-top: 3rem; color: var(--gray-500); font-size: 0.875rem;">
-          ${Number(order.sandbox_mode) === 1 ? '<p>No payment was collected for this sandbox order.</p>' : ''}
-            <div class="cancellation-choice" style="display: none; flex-direction: column; align-items: center; text-align: center;">
-              <p><i class="fas fa-exclamation fa-2x"></i> Sometimes merchants may not be able to accept your order immediately. You can call the merchant directly to confirm if they can fulfill your order.</p>
-              <div style="margin-top: 1rem;">
-                <a class="btn call-merchant-link green" href="tel:${escapeHtml(merchant ? merchant.phone : '')}" style="margin-left: 1rem; text-decoration: none;">
-                  <i class="fas fa-phone fa-2x"></i> Call Merchant
-                </a>
-                <button type="button" class="btn red" onclick="cancelCustomerOrder(${order.id})">
-                  Confirm Cancellation
-                </button>
-              </div>
-            </div>
-        </div>
       `;
     }
 
@@ -497,27 +514,52 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
   }
 
 
-  function showContactMerchantAndCancel(orderId) {
-    const cancelationContainer = document.getElementById('order-cancelation-container');
-    const choiceDiv = cancelationContainer.querySelector('.cancellation-choice');
-
-    if (choiceDiv) {
-      choiceDiv.style.display = 'flex';
+  function showCancelOrderModal(orderId, orderNumber, isSandbox) {
+    // Set the order info in the modal
+    document.getElementById('cancel-order-number').textContent = orderNumber;
+    document.getElementById('cancel-order-modal').dataset.orderId = orderId;
+    
+    // Set the message based on sandbox mode
+    const messageEl = document.getElementById('cancel-order-message');
+    messageEl.textContent = isSandbox ? 'No payment was collected for this sandbox order.' : '';
+    
+    // Update the call merchant link with the stored merchant phone
+    const callLink = document.getElementById('cancel-call-merchant-link');
+    const merchantPhone = window.currentOrderMerchantPhone || '';
+    callLink.href = `tel:${merchantPhone}`;
+    
+    // Use ModalManager to open the modal
+    if (typeof CloudEatsModals !== 'undefined') {
+      CloudEatsModals.open('cancel-order-modal');
+    } else {
+      document.getElementById('cancel-order-modal').style.display = 'flex';
     }
-
   }
 
-  function cancelCustomerOrder(orderId) {
+  function closeCancelOrderModal() {
+    document.getElementById('cancel-order-modal').dataset.orderId = '';
+    if (typeof CloudEatsModals !== 'undefined') {
+      CloudEatsModals.close('cancel-order-modal');
+    } else {
+      document.getElementById('cancel-order-modal').style.display = 'none';
+    }
+  }
+
+  function confirmCancelOrder() {
+    const orderId = document.getElementById('cancel-order-modal').dataset.orderId;
+    
     if (!confirm('Are you sure you want to cancel this order? Since it has not been accepted by the merchant yet, your payment authorization will be released.')) {
       return;
     }
 
-    document.getElementById('order-cancelation-container').innerHTML = `
-      <div class="" style="margin-top: 15px; width: 100%; display: flex; justify-content: center; align-items: center;">
+    // Show loading state in the modal
+    const modalContent = document.querySelector('#cancel-order-modal .modal-content');
+    const originalContent = modalContent.innerHTML;
+    
+    modalContent.innerHTML = `
+      <div style="text-align: center; padding: 2rem;">
         <div class="quantum-spinner" style="height: 75px; margin: 0 auto;"></div>
-      </div>
-      <div class="center-align gold-text" style="margin-bottom: 15px;">
-          [ Processing cancellation... ]
+        <div class="gold-text" style="margin-top: 1rem;">Processing cancellation...</div>
       </div>`;
 
     mb.ajax({
@@ -531,15 +573,18 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
       success: function(response) {
         if (response.success) {
           notify('Your order has been canceled and your payment authorization was released.', 'success');
+          closeCancelOrderModal();
           closeOrderDetail();
 
           // Immediately fetch fresh orders and re-render card grid
           pollOrderUpdates();
         } else {
+          modalContent.innerHTML = originalContent;
           alert('Unable to cancel order: ' + (response.error || 'Merchant may have already accepted it.'));
         }
       },
       error: function(xhr, status, error) {
+        modalContent.innerHTML = originalContent;
         console.error('Cancellation error:', error);
         alert('Error processing cancellation request.');
       }
