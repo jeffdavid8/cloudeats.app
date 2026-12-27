@@ -17,23 +17,23 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
   $merchant = Merchant::getMerchantById($merchant_id);
   unset($_SESSION[get_var('session_key')]);
   if ($checkoutOrderSaved):
-  ?>
-  <script>
-    $(document).ready(function() {
-      if (!window.NHCart) {
-        nh.merchant = <?= json_encode($merchant) ?>;
-        window.NHCart = new ShoppingCart(nh.merchant);
-      }
-      NHCart.activeMerchantId = <?= ($merchant_id) ? $merchant_id : 'null' ?>;
-      NHCart.clear();
-      const url = new URL(window.location.href);
-      url.searchParams.delete('action');
-      url.searchParams.delete('session_key');
-      window.history.replaceState(window.history.state, '', url.href);
-      fireConfettiCannon();
-    });
-  </script>
-  <?php
+?>
+    <script>
+      $(document).ready(function() {
+        if (!window.NHCart) {
+          nh.merchant = <?= json_encode($merchant) ?>;
+          window.NHCart = new ShoppingCart(nh.merchant);
+        }
+        NHCart.activeMerchantId = <?= ($merchant_id) ? $merchant_id : 'null' ?>;
+        NHCart.clear();
+        const url = new URL(window.location.href);
+        url.searchParams.delete('action');
+        url.searchParams.delete('session_key');
+        window.history.replaceState(window.history.state, '', url.href);
+        fireConfettiCannon();
+      });
+    </script>
+<?php
   endif;
 }
 
@@ -49,6 +49,7 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
     transform: translateY(-2px);
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
   }
+
   .filter-bar {
     background: rgba(255, 255, 255, 0.03);
     border: 1px solid rgba(255, 255, 255, 0.08);
@@ -63,6 +64,12 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
     align-items: center;
     gap: 1rem;
     margin-top: 2rem;
+  }
+
+  @media only screen and (min-width: 993px) {
+    .container {
+      width: 87%;
+    }
   }
 </style>
 
@@ -227,6 +234,7 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
             <span class="new badge ${isPending ? 'pulse' : ''}" style="background-color: ${badgeBg}; margin: 0;" data-badge-caption="">
               ${escapeHtml(order.state.replace(/_/g, ' '))}
             </span>
+            ${order.state === 'CANCELLED' && order.order_notes ? `<span style="color: #d32f2f; font-size: 0.75rem; font-weight: 600;">${escapeHtml(order.order_notes)}</span>` : ''}
             ${Number(order.sandbox_mode) === 1 ? '<span style="color: #ef6c00; font-weight: 700;">SANDBOX — NO PAYMENT COLLECTED</span>' : ''}
             <span class="card-title truncate" style="font-weight: 600; font-size: 1.15rem; margin: 0; color: #fff; width: 100%;" title="${escapeHtml(order.business_name || 'Unknown')}">
               <a target="_blank" href="/?app=neighborhub&p=merchant_products&merchant_id=${escapeHtml(order.merchant_id || '')}" rel="noopener noreferrer">

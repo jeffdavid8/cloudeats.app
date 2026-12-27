@@ -42,6 +42,7 @@ class Order
      * Create a new order with items
      * 
      * @param int $customerId
+     * @param string $trackingToken Unique token for tracking order
      * @param int $merchantId
      * @param array $itemsArray - Array of ['product_id' => id, 'quantity' => qty, 'price_at_order' => price]
      * @param float $subtotal
@@ -52,7 +53,7 @@ class Order
      * @param string $notes
      * @return int|false Order ID on success, false on failure
      */
-    public static function create($customerId, $merchantId, $itemsArray, $subtotal, $processingFee, $platformFee, $deliveryRequested, $deliveryFee, $tips, $salesTax, $totalAmount, $pickupAddress, $deliveryAddress, $notes, $state = 'PENDING_CONFIRMATION', $stripePaymentIntentId = null, $meta = '{}', $sandboxMode = false)
+    public static function create($customerId, $trackingToken, $merchantId, $itemsArray, $subtotal, $processingFee, $platformFee, $deliveryRequested, $deliveryFee, $tips, $salesTax, $totalAmount, $pickupAddress, $deliveryAddress, $notes, $state = 'PENDING_CONFIRMATION', $stripePaymentIntentId = null, $meta = '{}', $sandboxMode = false)
     {
         try {
             $db = App::getInstance()->db;
@@ -87,12 +88,13 @@ class Order
             // Insert main order record
             $insertStmt = $db->prepare(
                 "INSERT INTO neighborhub_orders 
-                (order_number, customer_id, merchant_id, total_amount, subtotal_amount, sales_tax, tips, processing_fee, platform_fee, delivery_requested, delivery_fee, pickup_address, delivery_address, order_notes, state, stripe_payment_intent_id, sandbox_mode, meta, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())"
+                (order_number, customer_id, tracking_token, merchant_id, total_amount, subtotal_amount, sales_tax, tips, processing_fee, platform_fee, delivery_requested, delivery_fee, pickup_address, delivery_address, order_notes, state, stripe_payment_intent_id, sandbox_mode, meta, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())"
             );
             $insertStmt->execute([
                 $orderNumber,
                 $customerId,
+                $trackingToken,
                 $merchantId,
                 $totalAmount,
                 $subtotal,
@@ -602,6 +604,19 @@ class Order
         }
     }
 
+    public static function getOrderByTracking($trackingToken)
+    {
+        try {
+            $db = App::getInstance()->db;
+            $stmt = $db->prepare("SELECT * FROM neighborhub_orders WHERE tracking_token = ?");
+            $stmt->execute([$trackingToken]);
+            return $stmt->fetch(PDO::FETCH_ASSOC);
+        } catch (Exception $e) {
+            error_log("Failed to fetch order by tracking: " . $e->getMessage());
+            return false;
+        }
+    }
+
     /**
      * Get orders by merchant with optional state filter
      * 
@@ -763,6 +778,25 @@ class Order
             error_log("Failed to fetch available orders: " . $e->getMessage());
             return false;
         }
+    }
+
+    // Get orders by array of tracking tokens
+    public static function getOrdersByTrackingTokens($tokens)
+    {
+        // Implementation here
+        if (!$tokens) return [];
+        $db = App::getInstance()->db;
+        // Join neighborhub_merchant.business name where neighborhub_merchant.id = neighborhub_orders.merchant_id
+
+        $stmt = $db->prepare("
+        SELECT o.*, m.business_name FROM neighborhub_orders o
+        INNER JOIN neighborhub_merchants m ON o.merchant_id = m.id
+        WHERE tracking_token IN (" . implode(',', array_fill(0, count($tokens), '?')) . ")
+        ORDER BY o.created_at DESC
+        LIMIT 5
+        ");
+        $stmt->execute($tokens);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
     /**
@@ -956,6 +990,7 @@ class Order
      * Payment is authorized but not captured until merchant accepts
      * 
      * @param int $customerId
+     * @param string $trackingToken Unique order token
      * @param int $merchantId
      * @param array $itemsArray
      * @param float $subtotal
@@ -978,6 +1013,7 @@ class Order
      */
     public static function createScheduled(
         $customerId,
+        $trackingToken,
         $merchantId,
         $itemsArray,
         $subtotal,
@@ -1012,6 +1048,7 @@ class Order
         // Create order using standard create() with SCHEDULED_PENDING state
         $orderId = self::create(
             $customerId,
+            $trackingToken,
             $merchantId,
             $itemsArray,
             $subtotal,

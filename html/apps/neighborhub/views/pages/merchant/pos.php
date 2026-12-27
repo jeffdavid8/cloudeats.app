@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 if (!defined('MB_RUNNING')) exit;
 /**
  * Neighborhub Merchant POS Terminal
@@ -46,9 +46,6 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
 ?>
 
 <style>
-  body {
-    padding-top: 41px;
-  }
 
   body.scrolled {
     padding-top: 41px;

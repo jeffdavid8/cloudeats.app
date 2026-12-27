@@ -444,6 +444,7 @@ if (!isset($storeHours['weekly']) || !is_array($storeHours['weekly'])) {
   let storefrontConfiguration = null;
 
   function loadStorefrontConfiguration() {
+    loading(4);
     mb.ajax({
       url: '?api=neighborhub&action=get_merchant_storefront&merchant_id=' + encodeURIComponent(merchantId),
       method: 'GET',
@@ -456,6 +457,9 @@ if (!isset($storeHours['weekly']) || !is_array($storeHours['weekly'])) {
           html: err.message || 'Unable to load storefront configuration.',
           classes: 'red'
         });
+      },
+      complete: function() {
+        loading(0);
       }
     });
   }
@@ -586,6 +590,7 @@ if (!isset($storeHours['weekly']) || !is_array($storeHours['weekly'])) {
   });
 
   document.getElementById('storefront-revert').addEventListener('click', function() {
+    loading(4);
     mb.ajax({
       url: '?api=neighborhub&action=revert_merchant_storefront',
       method: 'POST',
@@ -604,12 +609,16 @@ if (!isset($storeHours['weekly']) || !is_array($storeHours['weekly'])) {
           html: err.message || 'Unable to revert draft.',
           classes: 'red'
         });
+      },
+      complete: function() {
+        loading(0);
       }
     });
   });
 
   function saveStorefrontDraft(publish) {
     const config = collectStorefrontConfiguration();
+    loading(4);
     mb.ajax({
       url: '?api=neighborhub&action=save_merchant_storefront_draft',
       method: 'POST',
@@ -651,6 +660,9 @@ if (!isset($storeHours['weekly']) || !is_array($storeHours['weekly'])) {
           html: err.message || 'Unable to save storefront draft.',
           classes: 'red'
         });
+      },
+      complete: function() {
+        loading(0);
       }
     });
   }
@@ -676,6 +688,7 @@ if (!isset($storeHours['weekly']) || !is_array($storeHours['weekly'])) {
     const profileSelect = document.getElementById('merchant-profile-image');
     const selectedProfileId = profileSelect.value;
     const selectedProfileUrl = profileSelect.selectedOptions[0].dataset.imageUrl;
+    loading(4);
     mb.ajax({
       url: '?api=neighborhub&action=update_merchant_settings',
       method: 'POST',
@@ -711,6 +724,9 @@ if (!isset($storeHours['weekly']) || !is_array($storeHours['weekly'])) {
           html: err.message || 'Failed to save settings.',
           classes: 'red'
         });
+      },
+      complete: function() {
+        loading(0);
       }
     });
   }

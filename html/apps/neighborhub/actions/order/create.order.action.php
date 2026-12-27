@@ -5,9 +5,9 @@ if (!defined('MB_RUNNING')) exit;
 $app = $this;
 $app->includeModel('order');
 
-$sessionKey = get_var('session_key');
-$pendingOrder = $sessionKey && isset($_SESSION[$sessionKey]) && is_array($_SESSION[$sessionKey])
-  ? $_SESSION[$sessionKey]
+$trackingToken = get_var('session_key');
+$pendingOrder = $trackingToken && isset($_SESSION[$trackingToken]) && is_array($_SESSION[$trackingToken])
+  ? $_SESSION[$trackingToken]
   : null;
 $this->set('checkout_order_saved', false);
 
@@ -69,6 +69,7 @@ if (!empty($pendingOrder)) {
     if ($orderState === 'SCHEDULED_PENDING') {
       $newOrderId = Order::createScheduled(
         $customerId,                                                             // $customerId
+        $trackingToken,
         intval($merchantId),                                                     // $merchantId
         $lineItems,                                                              // $itemsArray
         $merchantSubtotal,                                                       // $subtotal
@@ -95,6 +96,7 @@ if (!empty($pendingOrder)) {
       // Regular immediate order
       $newOrderId = Order::create(
         $customerId,
+        $trackingToken,
         intval($merchantId),
         $lineItems,
         $merchantSubtotal,

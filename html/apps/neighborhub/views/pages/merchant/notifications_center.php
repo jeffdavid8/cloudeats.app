@@ -57,9 +57,11 @@ $merchant = $this->get('merchant');
                 <i class="material-icons">chevron_left</i>
             </button>
             <div style="display: flex; align-items: center; gap: 0.5rem;">
-                <select id="page-selector-top" onchange="MerchantNotificationCenter.goToPage(parseInt(this.value))">
-                    <option value="1">Page 1</option>
-                </select>
+                <div style="min-width: 100px; max-width: 100px;">
+                    <select id="page-selector-top" onchange="MerchantNotificationCenter.goToPage(parseInt(this.value))">
+                        <option value="1">Page 1</option>
+                    </select>
+                </div>
                 <span id="pagination-info-top" style="min-width: 100px; text-align: center; color: var(--gray-700); white-space: nowrap;">
                     of 1
                 </span>
@@ -84,9 +86,11 @@ $merchant = $this->get('merchant');
                 <i class="material-icons">chevron_left</i>
             </button>
             <div style="display: flex; align-items: center; gap: 0.5rem;">
-                <select id="page-selector" onchange="MerchantNotificationCenter.goToPage(parseInt(this.value))">
-                    <option value="1">Page 1</option>
-                </select>
+                <div style="min-width: 100px; max-width: 100px;">
+                    <select id="page-selector" onchange="MerchantNotificationCenter.goToPage(parseInt(this.value))">
+                        <option value="1">Page 1</option>
+                    </select>
+                </div>
                 <span id="pagination-info" style="min-width: 100px; text-align: center; color: var(--gray-700); white-space: nowrap;">
                     of 1
                 </span>
@@ -157,6 +161,7 @@ $merchant = $this->get('merchant');
         transition: all 150ms ease;
         position: relative;
     }
+
     .dayMode .notification-card {
         background-color: white;
     }
@@ -164,6 +169,7 @@ $merchant = $this->get('merchant');
     .notification-card:hover {
         box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
     }
+
     .dayMode .notification-card.unread {
         background-color: #e3f2fd;
     }
@@ -302,8 +308,13 @@ $merchant = $this->get('merchant');
     }
 
     @keyframes spin {
-        0% { transform: rotate(0deg); }
-        100% { transform: rotate(360deg); }
+        0% {
+            transform: rotate(0deg);
+        }
+
+        100% {
+            transform: rotate(360deg);
+        }
     }
 
     /* Page selector dropdown styling */
@@ -376,6 +387,22 @@ $merchant = $this->get('merchant');
         color: #e0e0e0;
         padding: 0.5rem;
     }
+
+    /* Mobile/Small Screen: Move actions to next row */
+    @media (max-width: 768px) {
+        .notification-card {
+            flex-wrap: wrap;
+        }
+
+        .notification-card-actions {
+            width: 100%;
+            justify-content: flex-start;
+            margin-top: 0.5rem;
+            padding-top: 0.75rem;
+            border-top: 1px solid var(--gray-300);
+            order: 3;
+        }
+    }
 </style>
 
 <script>
@@ -394,7 +421,8 @@ $merchant = $this->get('merchant');
          * Initialize merchant notification center
          */
         init: function() {
-            console.log('Initializing MerchantNotificationCenter with merchant_id:', this.merchantId);
+            //console.log('Initializing MerchantNotificationCenter with merchant_id:', this.merchantId);
+
             this.loadNotifications();
 
             // Listen to SystemStatePoller for real-time merchant notification updates
@@ -411,7 +439,7 @@ $merchant = $this->get('merchant');
          */
         onPolledNotification: function(notification) {
             console.log('[Neighborhub] MerchantNotificationCenter: Received polled notification:', notification);
-            
+
             // Only auto-add if viewing "All" filter to avoid confusing pagination
             if (this.currentFilter !== 'all') {
                 console.log('[Neighborhub] MerchantNotificationCenter: Skipping - filter is not "all"');
@@ -527,11 +555,14 @@ $merchant = $this->get('merchant');
             };
             console.log('Merchant NotificationCenter.loadNotifications: Sending data:', ajaxData);
 
+            loading(4);
+
             mb.ajax({
                 url: '/?api=neighborhub&action=get_notifications',
                 type: 'POST',
                 data: JSON.stringify(ajaxData),
                 success: (response) => {
+                    loading(0);
                     if (response.success && response.data) {
                         // Update pagination with total count from API BEFORE rendering
                         if (response.total_count !== undefined) {
@@ -550,6 +581,9 @@ $merchant = $this->get('merchant');
                 error: (error) => {
                     console.error('Failed to load merchant notifications:', error);
                     listContainer.innerHTML = '<div class="empty-state-container"><p>Error loading notifications</p></div>';
+                },
+                complete: () => function() {
+                    loading(0);
                 }
             });
         },
@@ -671,12 +705,13 @@ $merchant = $this->get('merchant');
             });
 
             container.innerHTML = html;
-            
+
             // Sync polling system with rendered notifications to prevent duplicate prepends
             if (window.systemStatePoller) {
-                window.systemStatePoller.lastMerchantNotificationIds = notificationIds.slice(0, 5);
+                // Track ALL currently visible notification IDs to prevent polling from treating them as "new"
+                window.systemStatePoller.lastMerchantNotificationIds = notificationIds;
             }
-            
+
             this.updatePaginationControls(notifications.length);
         },
 
@@ -884,14 +919,14 @@ $merchant = $this->get('merchant');
                 // Show both top and bottom
                 if (controlsTop) controlsTop.style.display = 'flex';
                 controlsBottom.style.display = 'flex';
-                
+
                 if (infoTop) infoTop.textContent = `of ${this.totalPages}`;
                 infoBottom.textContent = `of ${this.totalPages}`;
-                
+
                 // Update both page selector dropdowns
                 if (selectorTop) this.updatePageSelector(selectorTop);
                 if (selectorBottom) this.updatePageSelector(selectorBottom);
-                
+
                 // Update button states for both top and bottom
                 this.updatePaginationButtonStates(controlsTop);
                 this.updatePaginationButtonStates(controlsBottom);
@@ -906,14 +941,14 @@ $merchant = $this->get('merchant');
          */
         updatePaginationButtonStates: function(controls) {
             if (!controls) return;
-            
+
             // Disable previous button on first page
             const prevBtn = controls.querySelector('button:first-child');
             if (prevBtn) {
                 prevBtn.disabled = this.currentPage === 1;
                 prevBtn.style.opacity = this.currentPage === 1 ? '0.5' : '1';
             }
-            
+
             // Disable next button on last page
             const nextBtn = controls.querySelector('button:last-child');
             if (nextBtn) {
@@ -943,6 +978,7 @@ $merchant = $this->get('merchant');
 
             selector.innerHTML = optionsHtml;
             selector.value = this.currentPage;
+            M.FormSelect.init(selector);
         },
 
         /**

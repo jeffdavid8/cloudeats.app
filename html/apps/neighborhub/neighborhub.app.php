@@ -86,6 +86,7 @@ function neighborhub_init(&$app)
   $app->includeModel('menucategory'); // Include class if using custom loader
   $app->includeModel('menuitem'); // Include class if using custom loader
   $app->includeModel('product');
+  $app->includeModel('order');
   $app->includeClass('NotificationService');
   $app->includeModel('notification'); // Phase 2: Notification system
 
@@ -195,12 +196,43 @@ function neighborhub_init(&$app)
     case 'public':
       $action = get_var('action', false);
       $scripts = array(
+        'apps/neighborhub/js/polling.js',
         'apps/neighborhub/js/multiTenantShoppingCart.js',
       );
       switch ($action) {
 
         case 'checkout_success':
           $app->processAction('order/create.order');
+          
+          $guestTokens = isset($_COOKIE['guest_checkout_orders'])
+            ? json_decode($_COOKIE['guest_checkout_orders'], true)
+            : [];
+          // Store tracking token in cookie for guest orders
+          $trackingToken = get_var('session_key');
+          if ($trackingToken && isset($_SESSION[$trackingToken])) {
+
+            if (!is_array($guestTokens)) {
+              $guestTokens = [];
+            }
+
+            if (!in_array($trackingToken, $guestTokens, true)) {
+              $guestTokens[] = $trackingToken;
+            }
+
+            // Keep only last 5 orders
+            $guestTokens = array_slice($guestTokens, -5);
+
+            setcookie('guest_checkout_orders', json_encode($guestTokens), [
+              'expires'  => time() + (86400 * 7),
+              'path'     => '/',
+              'secure'   => true,
+              'httponly' => false,
+              'samesite' => 'Lax',
+            ]);
+            $_COOKIE['guest_checkout_orders'] = json_encode($guestTokens);
+          }
+
+          $app->set('guest_checkout_order_tokens', $guestTokens);
           break;
 
         case 'checkout_cancelled':
@@ -300,6 +332,8 @@ function neighborhub_render_body(&$app)
   }
 
   echo '<div class="app-container neighborhub-app-container">';
+
+  render('components/merchant-status-bar.php');
 
   // Determine template path based on view and page
   $templatePath = null;

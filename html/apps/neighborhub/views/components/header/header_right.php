@@ -102,6 +102,7 @@ if ($isUserLoggedIn) {
                 <a href="#" 
                    data-target="courier-slide-out"
                    class="courier-sidenav-trigger waves-effect waves-light"
+                   data-courier-id="<?= intval($courierId) ?>"
                    title="Courier Menu"
                    aria-label="Open Courier Menu"
                    aria-expanded="false"
@@ -212,7 +213,7 @@ if ($isUserLoggedIn) {
                 <!-- My CloudEats -->
                 <li>
                     <a href="/?app=neighborhub&view=customer&p=dashboard" class="" style="color: var(--primary-color);">
-                        <i class="fas fa-receipt"></i> My CloudEats
+                        <i class="fas fa-receipt"></i> My CloudEats.app
                     </a>
                 </li>
                 <!-- Customer Marketplace (Always Available) -->

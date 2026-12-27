@@ -14,6 +14,7 @@ $userId = $_SESSION['user']['id'] ?? 0;
 $userName = isset($_SESSION['user']['username']) ? htmlspecialchars($_SESSION['user']['username']) : 'Staff';
 
 $merchant = $this->get('merchant', array());
+$scheduledOrderId = get_var('scheduled-order');
 $pendingOrders = $this->get('pending_orders', null);
 $confirmedOrders = $this->get('confirmed_orders', null);
 $readyForPickupOrders = $this->get('ready_orders', null);
@@ -39,6 +40,17 @@ $isShopOnline = ($rawStatus === 'active' || $rawStatus === 'online' || $rawStatu
 <style>
 
 </style>
+<?
+if ($scheduledOrderId):
+?>
+  <script>
+    $(document).ready(function() {
+      const el = document.querySelector('[data-order-id="' + <?= $scheduledOrderId ?> + '"]');
+      el?.scrollIntoView();
+      el?.classList.add('kds-focused');
+    });
+  </script>
+<?php endif; ?>
 <? /*
 <header class="nh-role-header">
   <div class="nh-container">
@@ -436,7 +448,7 @@ $isShopOnline = ($rawStatus === 'active' || $rawStatus === 'online' || $rawStatu
     });
   }
 
-  var lastPendingOrderCount = <?php echo intval($pendingOrderCount); ?>;
+  var lastPendingOrderCount = <?php echo intval($totalPendingCount); ?>;
   var queueObserver = null;
   var activeTransitioningOrderIds = new Set();
 

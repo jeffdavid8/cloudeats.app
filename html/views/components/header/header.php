@@ -18,7 +18,7 @@ if (empty($customer->terms_accepted_at)):
 ?>
 <div id="nh-terms-banner">
       <div class="nh-terms-banner-content" style="display: flex; align-items: center; justify-content: center; gap: 0.5rem;">
-      <span>By using Cloud Eats, you agree to our <a href="/?app=neighborhub&p=terms-and-conditions" target="_blank" style="text-decoration: underline;">Terms & Conditions</a></span>
+      <span>By using Cloud Eats, you agree to our <a href="/?p=terms-and-conditions" target="_blank" style="text-decoration: underline;">Terms & Conditions</a></span>
       <button type="button" id="nh-accept-terms-btn" class="nh-btn" style="margin-left: 1rem; padding: 0.25rem 0.75rem; font-size: 0.8rem; background: #e65100;">
          Accept
       </button>
@@ -36,9 +36,8 @@ if (empty($customer->terms_accepted_at)):
 
 
       </div>
-<?php if ($operationalStatus && $this->get('view') === 'customer'): ?>
+<?php if ($operationalStatus && in_array($this->get('view'), array('customer', 'merchant', 'public'))): ?>
 <div
-   id="nh-merchant-operational-status"
    role="status"
    data-merchant-id="<?= (int)$merchant->id ?>"
    data-status="<?= htmlspecialchars($operationalStatus['status'], ENT_QUOTES, 'UTF-8') ?>"

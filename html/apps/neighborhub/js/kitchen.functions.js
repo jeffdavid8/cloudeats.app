@@ -697,7 +697,7 @@ function startKdsTimers() {
       ) {
         autoTimedOutOrders.add(orderId);
         console.warn(`[KDS Timeout] Order #${orderId} unconfirmed for ${timeoutMinutes}+ minutes. Auto-cancelling.`);
-        denyOrder(orderId, 'Auto-cancelled: Unconfirmed timeout threshold exceeded');
+        denyOrder(orderId, 'Auto-cancelled: Please try again later (Unconfirmed timeout threshold of ' + timeoutMinutes + ' mins exceeded)');
       }
 
       // Color code thresholds

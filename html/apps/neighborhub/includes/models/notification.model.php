@@ -41,7 +41,7 @@ class Notification
             }
 
             // Validate recipient type
-            $validTypes = ['merchant', 'customer'];
+            $validTypes = ['merchant', 'customer', 'courier'];
             if (!in_array($recipientType, $validTypes)) {
                 return false;
             }

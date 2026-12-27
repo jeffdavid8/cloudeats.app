@@ -56,6 +56,9 @@ if (!in_array($action, array(
   'create_checkout_session',
   'list_customer_orders',
   'get_order',
+  'cancel_order',
+  'reorder_items',
+  'get_guest_orders',
   'get_product_builder_view',
   'get_merchant_storefront',
   'get_merchant_operational_status',
@@ -301,6 +304,10 @@ try {
 
     case 'get_pending_orders':
       handle_get_pending_orders($request);
+      break;
+
+    case 'get_guest_orders':
+      handle_get_guest_orders($request);
       break;
 
     // 🌟 NEW: Get scheduled orders (waiting for merchant to come online)
@@ -691,6 +698,7 @@ try {
       $checkout_cancel_url = (!empty($request['cancel_url']))
         ? $request['cancel_url']
         : config('base_url') . '/?app=neighborhub&view=customer&p=dashboard';
+
       $basket = $request['basket'] ?? null;
       if (!$basket || empty($basket['items'])) {
         http_response_code(400);
@@ -1034,7 +1042,7 @@ try {
           $results['update_result'] = Customer::update($customer->id, $update);
         }
 
-        $return_key = bin2hex(random_bytes(16));
+        $tracking_token = bin2hex(random_bytes(16));
 
         neighborhub_record_usage_event('checkout_started', [
           'delivery_requested' => !empty($request['delivery']),
@@ -1067,8 +1075,8 @@ try {
 
         if ($sandboxMode) {
 
-          $checkoutUrl = ($app->user) ? '/?app=neighborhub&view=customer&p=dashboard&action=checkout_success&session_key=' . rawurlencode($return_key) 
-            : '/?app=neighborhub&view=public&p=dashboard&action=checkout_success&session_key=' . rawurlencode($return_key);
+          $checkoutUrl = ($app->user) ? '/?app=neighborhub&view=customer&p=dashboard&action=checkout_success&session_key=' . rawurlencode($tracking_token) 
+            : '/?app=neighborhub&view=public&p=dashboard&action=checkout_success&session_key=' . rawurlencode($tracking_token);
         } else {
           \Stripe\Stripe::setApiKey($stripe_key);
 
@@ -1080,11 +1088,11 @@ try {
               'capture_method' => 'manual',  // 🌟 KEY: Don't capture yet - wait for merchant acceptance
               'setup_future_usage' => 'off_session',  // Allow future off-session charges if needed
             ],
-            'success_url' => $checkout_return_url . '&action=checkout_success&session_key=' . $return_key,
+            'success_url' => $checkout_return_url . '&action=checkout_success&session_key=' . $tracking_token,
             'cancel_url' => $checkout_cancel_url . '&action=checkout_cancelled',
             'metadata' => [
               'customer_id' => $customer->id,
-              'session_key' => $return_key,
+              'session_key' => $tracking_token,
               'is_scheduled' => $merchantIsOffline ? 'true' : 'false',  // 🌟 NEW: Track if order is scheduled
             ],
           ]);
@@ -1093,7 +1101,7 @@ try {
           $checkoutUrl = $session->url;
         }
 
-        $_SESSION[$return_key] = $pendingOrder;
+        $_SESSION[$tracking_token] = $pendingOrder;
         $_SESSION['customer_id'] = $customerId;
 
         echo json_encode([
@@ -1942,7 +1950,7 @@ try {
       break;
 
     case 'reorder_items':
-      authenticate_user($request);
+      //authenticate_user($request);
       $app = App::getInstance('neighborhub');
       $app->includeModel('order');
       $app->includeModel('product');
@@ -3605,6 +3613,21 @@ function handle_get_scheduled_orders($request)
     'orders' => $scheduledOrders,
     'count' => count($scheduledOrders),
     'message' => 'Scheduled orders ready for acceptance'
+  )));
+}
+
+function handle_get_guest_orders($request)
+{
+  $app = App::getInstance('neighborhub');
+  $app->includeModel('order');
+
+  $tokens = isset($_COOKIE['guest_checkout_orders']) ? json_decode($_COOKIE['guest_checkout_orders'], true) : [];
+
+  $orders = Order::getOrdersByTrackingTokens($tokens);
+
+  exit(json_encode(array(
+    'success' => true,
+    'orders' => $orders
   )));
 }
 
@@ -5331,8 +5354,10 @@ function handle_cancel_order($request)
 {
   $app = App::getInstance();
   $app->includeModel('order');
+  $app->includeModel('customer');
 
   $orderId = isset($request['order_id']) ? intval($request['order_id']) : null;
+  $trackingToken = $request['tracking_token'] ?? null;
 
   if (!$orderId) {
     http_response_code(400);
@@ -5350,12 +5375,13 @@ function handle_cancel_order($request)
       'error' => 'Order not found'
     )));
   }
-
-  $isCustomer = ($order['customer_id'] == $_SESSION['user']['id']);
+  $customer = Customer::getCustomerById($order['customer_id']);
+  $isCustomer = ($customer && $customer->user_id == $_SESSION['user']['id']);
   $isMerchant = ($order['merchant_id'] !== null) ? validateMerchantStaff($_SESSION['user']['id'], $order['merchant_id']) : false;
   $isAdmin = $app->user->is_admin ?? false;
+  $isTrackingValid = $trackingToken && $trackingToken === $order['tracking_token'];
 
-  if (!$isCustomer && !$isMerchant && !$isAdmin) {
+  if (!$isTrackingValid && !$isCustomer && !$isMerchant && !$isAdmin) {
     http_response_code(403);
     exit(json_encode(array(
       'success' => false,

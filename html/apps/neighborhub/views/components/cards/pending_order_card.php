@@ -11,7 +11,7 @@ if (!defined('MB_RUNNING')) exit;
   data-manual-payment="<?= in_array($order['payment_method'] ?? '', ['CASH', 'EXTERNAL_CARD'], true) && empty($order['sandbox_mode']) ? 'true' : 'false' ?>"
   data-scheduled="<?= !empty($order['scheduled_for']) ? 'true' : 'false' ?>"
   data-created-at="<?php echo $order['created_at']; ?>"
-  style="<?= !empty($order['scheduled_for']) ? 'border: 2px solid #ff9800; position: relative;' : '' ?>">
+  style="<?= !empty($order['scheduled_for']) ? 'position: relative;' : '' ?>">
 
   <?php if (!empty($order['scheduled_for'])): ?>
   <!-- SCHEDULED ORDER INDICATOR -->

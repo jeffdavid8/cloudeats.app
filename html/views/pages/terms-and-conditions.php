@@ -9,7 +9,7 @@ if (!defined('MB_RUNNING')) exit;
     <header style="border-bottom: 2px solid #eee; padding-bottom: 1rem; margin-bottom: 1.5rem;">
       <h2 style="margin: 0 0 0.5rem 0; font-weight: bold;">Cloud Eats Terms and Conditions</h2>
       <p style="color: #666; font-size: 0.9rem; margin: 0;">
-        Last Updated: <?php echo date('F j, Y'); ?>
+        Last Updated: December 22, 2026
       </p>
     </header>
 
@@ -27,6 +27,8 @@ if (!defined('MB_RUNNING')) exit;
         <ul>
           <li><strong>Pricing & Availability:</strong> Prices and item descriptions are provided directly by merchants. Cloud Eats is not responsible for pricing inaccuracies or out-of-stock items.</li>
           <li><strong>Payment Processing:</strong> All payments are processed securely via Stripe. By submitting an order, you authorize Cloud Eats to charge your selected payment method for the order total, applicable taxes, and delivery/service fees.</li>
+          <li><strong>Scheduled Orders:</strong> When a merchant is closed or unavailable, you may place an ASAP or future-timed scheduled order if that merchant enables scheduling. A scheduled order is not a confirmed or accepted order until the merchant reviews and accepts it. Fulfillment times may change based on merchant availability and kitchen or delivery operations.</li>
+          <li><strong>Scheduled Payment Authorization:</strong> A payment method may be authorized when a scheduled order is placed. For scheduled orders, the payment is generally captured only after merchant acceptance. If the order is cancelled before acceptance or rejected by the merchant, any applicable authorization is cancelled or refund is initiated through Stripe.</li>
           <li><strong>Order Statuses & Timelines:</strong> Estimated preparation and delivery times on the platform are approximate and subject to kitchen load and delivery logistics.</li>
         </ul>
       </section>
@@ -49,13 +51,30 @@ if (!defined('MB_RUNNING')) exit;
 
       <section style="margin-bottom: 1.5rem;">
         <h4 style="color: #e65100; margin-bottom: 0.5rem;">5. Refunds and Cancellations</h4>
+        <ul>
+          <li><strong>Scheduled Orders:</strong> A customer may cancel a scheduled order only while it remains awaiting merchant acceptance. Merchant rejection or customer cancellation of an awaiting scheduled order may result in cancellation of the payment authorization or a Stripe refund.</li>
+          <li><strong>Confirmed Orders:</strong> Once an order moves to "CONFIRMED" status by the merchant, cancellations may not be eligible for a full refund.</li>
+          <li><strong>Refund Processing:</strong> Approved refunds are processed through Stripe; the time required for funds to appear depends on the customer's payment provider and is not guaranteed by Cloud Eats.</li>
+          <li><strong>Missing or Damaged Items:</strong> Customers must contact support within 24 hours of delivery for missing or damaged items.</li>
+        </ul>
+      </section>
+
+      <section style="margin-bottom: 1.5rem;">
+        <h4 style="color: #e65100; margin-bottom: 0.5rem;">6. Notifications and Real-Time Updates</h4>
         <p>
-          Once an order moves to "CONFIRMED" status by the merchant, cancellations may not be eligible for a full refund. For missing or damaged items, customers must contact support within 24 hours of delivery.
+          Cloud Eats may provide scheduled-order and order-status updates through in-app notifications, polling, real-time alerts, and related dashboard interfaces. Notifications are convenience features and may be delayed, missed, or unavailable due to network, device, browser, or service conditions. Users remain responsible for checking the current order status in the platform.
         </p>
       </section>
 
       <section style="margin-bottom: 1.5rem;">
-        <h4 style="color: #e65100; margin-bottom: 0.5rem;">6. Limitation of Liability</h4>
+        <h4 style="color: #e65100; margin-bottom: 0.5rem;">7. Guest Order Tracking</h4>
+        <p>
+          Guests may track recent orders using browser storage and tracking tokens associated with completed checkout sessions. Clearing browser data or cookies may remove guest order history. Guests should use the platform's account features if they require persistent account-based order records.
+        </p>
+      </section>
+
+      <section style="margin-bottom: 1.5rem;">
+        <h4 style="color: #e65100; margin-bottom: 0.5rem;">8. Limitation of Liability</h4>
         <p>
           Cloud Eats provides a marketplace connecting merchants, customers, and couriers. Cloud Eats is not liable for indirect damages, service interruptions, or disputes occurring directly between users on the platform.
         </p>

@@ -121,14 +121,6 @@ if ($spotlightProductId) {
     --brand-pill-bg: #3E2723;
   }
 
-  body {
-    padding-top: 6rem;
-  }
-
-  body.nh-has-operational-status {
-    padding-top: 102px;
-  }
-
   .merchant-storefront-hero {
     display: flex;
     align-items: center;

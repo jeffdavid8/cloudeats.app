@@ -40,7 +40,7 @@ $hasInactiveItems = !empty($itemsWithInactiveCategories);
   data-order-id="<?= $orderId ?>"
   data-scheduled="true"
   data-created-at="<?php echo $order['created_at']; ?>"
-  style="border: 2px solid #ff9800; position: relative;">
+  style="position: relative;">
 
   <!-- 🌟 SCHEDULED BADGE -->
   <div style="position: absolute; top: 8px; right: 8px; background: #ff9800; color: white; padding: 4px 8px; border-radius: 4px; font-size: 0.75rem; font-weight: bold;">
@@ -137,7 +137,7 @@ $hasInactiveItems = !empty($itemsWithInactiveCategories);
       </div>
       <div class="nh-order-detail-item">
         <span class="nh-order-detail-label">Customer</span>
-        <span class="nh-order-detail-value"><?php echo htmlspecialchars($order['customer_name'] ?? 'Unknown'); ?></span>
+        <span class="nh-order-detail-value"><?php echo htmlspecialchars($order['customer_name'] ?? 'Guest'); ?></span>
       </div>
       <div class="nh-order-detail-item">
         <span class="nh-order-detail-label">Delivery Address</span>

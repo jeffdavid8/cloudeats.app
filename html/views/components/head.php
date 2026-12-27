@@ -166,6 +166,7 @@ if (!empty($share_image_name)) {
       }
     });
   </script>
+  <script src="js/modal-manager.js"></script>
   <script src="js/Sortable.min.js" type="text/javascript"></script>
   <? /* 
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/chosen/1.8.7/chosen.min.css" integrity="sha512-yVvxUQV0QESBt1SyZbNJMAwyKvFTLMyXSyBHDO4BG5t7k/Lw34tyqlSDlKIrIENIzCl+RVUNjmCPG+V/GMesRw==" crossorigin="anonymous" referrerpolicy="no-referrer" />

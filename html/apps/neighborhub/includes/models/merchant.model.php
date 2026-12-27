@@ -1105,10 +1105,14 @@ class Merchant
 
     public function userIsOwner($userId)
     {
+        static $owners = [];
+        if (isset($owners[$this->id][$userId])) return $owners[$this->id][$userId];
         $db = App::getInstance()->db;
         $stmt = $db->prepare("SELECT staff_role FROM neighborhub_merchant_users WHERE merchant_id = ? AND user_id = ? LIMIT 1");
         $stmt->execute([$this->id, $userId]);
-        return $stmt->fetchColumn() === 'owner';
+        $owners[$this->id][$userId] = $stmt->fetchColumn() === 'owner';
+        
+        return $owners[$this->id][$userId];
     }
 
     /**

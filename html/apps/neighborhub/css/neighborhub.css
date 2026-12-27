@@ -39,11 +39,6 @@ body {
   */
 }
 
-.nightMode body {
-  background-color: var(--gray-100);
-  color: var(--gray-800);
-}
-
 .dayMode body {
   background-color: #fafafa;
   color: var(--gray-900);
@@ -91,7 +86,7 @@ header.header nav {
 **/
 
 body.header-announcement {
-  padding-top: 114px;
+  padding-top: 121px;
 }
 header.header {
   position: fixed;
@@ -524,7 +519,7 @@ header.header #user-dropdown {
   border-top: 2px solid #63424b;
 }
 .dayMode .card {
-  background-color: #fff !important;
+  /* background-color: #fff !important; */
   color: #302f2f !important;
   border: 1px solid #333;
   border-top: 2px solid #63424b;
@@ -948,7 +943,7 @@ header.header #user-dropdown {
   border-radius: var(--border-radius-sm);
   font-size: var(--font-size-xs);
   font-weight: 600;
-  text-transform: capitalize;
+  text-transform: uppercase;
   white-space: nowrap;
 }
 
@@ -1047,7 +1042,7 @@ header.header #user-dropdown {
 .nightMode .btn,
 .nightMode .btn-large,
 .nightMode .btn-small {
-  background-color: #495159;
+  background-color: #24282b;
   color: #cac9c9;
 }
 .nightMode .btn.white-text,

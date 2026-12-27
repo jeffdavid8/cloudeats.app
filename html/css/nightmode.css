@@ -1,6 +1,8 @@
 /* Night Mode Styles for MediaBrain */
+
 .nightMode body {
-    color: #131313;
+  background-color: #000;
+  color: var(--gray-800);
 }
 
 /* Dark Mode Support */

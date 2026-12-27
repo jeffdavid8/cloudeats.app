@@ -59,9 +59,11 @@ $courier = $this->get('courier');
                 <i class="material-icons">chevron_left</i>
             </button>
             <div style="display: flex; align-items: center; gap: 0.5rem;">
-                <select id="page-selector-top" onchange="CourierNotificationCenter.goToPage(parseInt(this.value))">
-                    <option value="1">Page 1</option>
-                </select>
+                <div style="min-width: 100px; max-width: 100px;">
+                    <select id="page-selector-top" onchange="CourierNotificationCenter.goToPage(parseInt(this.value))">
+                        <option value="1">Page 1</option>
+                    </select>
+                </div>
                 <span id="pagination-info-top" style="min-width: 100px; text-align: center; color: var(--gray-700); white-space: nowrap;">
                     of 1
                 </span>
@@ -86,9 +88,11 @@ $courier = $this->get('courier');
                 <i class="material-icons">chevron_left</i>
             </button>
             <div style="display: flex; align-items: center; gap: 0.5rem;">
+                <div style="min-width: 100px; max-width: 100px;">
                 <select id="page-selector" onchange="CourierNotificationCenter.goToPage(parseInt(this.value))">
                     <option value="1">Page 1</option>
                 </select>
+                </div>
                 <span id="pagination-info" style="min-width: 100px; text-align: center; color: var(--gray-700); white-space: nowrap;">
                     of 1
                 </span>
@@ -316,8 +320,13 @@ $courier = $this->get('courier');
     }
 
     @keyframes spin {
-        0% { transform: rotate(0deg); }
-        100% { transform: rotate(360deg); }
+        0% {
+            transform: rotate(0deg);
+        }
+
+        100% {
+            transform: rotate(360deg);
+        }
     }
 
     /* Page selector dropdown styling */
@@ -390,6 +399,22 @@ $courier = $this->get('courier');
         color: #e0e0e0;
         padding: 0.5rem;
     }
+
+    /* Mobile/Small Screen: Move actions to next row */
+    @media (max-width: 768px) {
+        .notification-card {
+            flex-wrap: wrap;
+        }
+
+        .notification-card-actions {
+            width: 100%;
+            justify-content: flex-start;
+            margin-top: 0.5rem;
+            padding-top: 0.75rem;
+            border-top: 1px solid var(--gray-300);
+            order: 3;
+        }
+    }
 </style>
 
 <script>
@@ -408,7 +433,8 @@ $courier = $this->get('courier');
          * Initialize courier notification center
          */
         init: function() {
-            console.log('Initializing CourierNotificationCenter with courier_id:', this.courierId);
+            //console.log('Initializing CourierNotificationCenter with courier_id:', this.courierId);
+
             this.loadNotifications();
 
             // Listen to SystemStatePoller for real-time courier notification updates
@@ -425,7 +451,7 @@ $courier = $this->get('courier');
          */
         onPolledNotification: function(notification) {
             console.log('[Neighborhub] CourierNotificationCenter: Received polled notification:', notification);
-            
+
             // Only auto-add if viewing "All" filter to avoid confusing pagination
             if (this.currentFilter !== 'all') {
                 console.log('[Neighborhub] CourierNotificationCenter: Skipping - filter is not "all"');
@@ -541,11 +567,14 @@ $courier = $this->get('courier');
             };
             console.log('Courier NotificationCenter.loadNotifications: Sending data:', ajaxData);
 
+            loading(4);
+
             mb.ajax({
                 url: '/?api=neighborhub&action=get_notifications',
                 type: 'POST',
                 data: JSON.stringify(ajaxData),
                 success: (response) => {
+                    loading(0);
                     if (response.success && response.data) {
                         // Update pagination with total count from API BEFORE rendering
                         if (response.total_count !== undefined) {
@@ -566,6 +595,9 @@ $courier = $this->get('courier');
                 error: (error) => {
                     console.error('Failed to load courier notifications:', error);
                     listContainer.innerHTML = '<div class="empty-state-container"><p>Error loading notifications</p></div>';
+                },
+                complete: () => function() {
+                    loading(0);
                 }
             });
         },
@@ -660,7 +692,8 @@ $courier = $this->get('courier');
 
             // Sync polling system with rendered notifications to prevent duplicate prepends
             if (window.systemStatePoller) {
-                window.systemStatePoller.lastCourierNotificationIds = notificationIds.slice(0, 5);
+                // Track ALL currently visible notification IDs to prevent polling from treating them as "new"
+                window.systemStatePoller.lastCourierNotificationIds = notificationIds;
             }
 
             // Update pagination
@@ -871,7 +904,7 @@ $courier = $this->get('courier');
             const paginationInfoBottom = document.getElementById('pagination-info');
             const selectorTop = document.getElementById('page-selector-top');
             const selectorBottom = document.getElementById('page-selector');
-            
+
             const pageText = `of ${Math.max(1, this.totalPages)}`;
             if (paginationInfoTop) {
                 paginationInfoTop.textContent = pageText;
@@ -918,6 +951,7 @@ $courier = $this->get('courier');
 
             selector.innerHTML = optionsHtml;
             selector.value = this.currentPage;
+            M.FormSelect.init(selector);
         },
 
         /**

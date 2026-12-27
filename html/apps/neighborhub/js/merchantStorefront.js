@@ -9,7 +9,7 @@ class MerchantStorefront {
         cartSidenavId: "#nh-shopping-cart-sidenav",
         toastIcon: "fa-check-circle",
         toastVerb: "basket",
-        checkoutReturnUrl: mb.user.length ? "/?app=neighborhub&view=customer&p=dashboard" : "?app=neighborhub&view=public&p=dashboard",
+        checkoutReturnUrl: (typeof(mb.user.id) !== 'undefined') ? window.location.origin + "/?app=neighborhub&view=customer&p=dashboard" : window.location.origin + "/?app=neighborhub&view=public&p=dashboard",
       },
       options,
     );
@@ -168,7 +168,7 @@ class MerchantStorefront {
       visibility.categories !== false,
     );
     $(".merchant-info-card").toggle(visibility.contact !== false);
-    const operationalStatus = $("#nh-merchant-operational-status");
+    const operationalStatus = $(".nh-merchant-operational-status");
     operationalStatus.toggle(visibility.operational_status !== false);
     document.body.classList.toggle(
       "nh-operational-status-hidden",

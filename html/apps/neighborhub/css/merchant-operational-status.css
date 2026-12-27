@@ -1,4 +1,9 @@
-.nh-merchant-operational-status { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: .5rem; padding: .65rem 1rem; font: 600 14px/1.3 system-ui, sans-serif; box-sizing: border-box; }
+.nh-merchant-operational-status { position: relative; z-index: 1; display: flex;align-items: center; justify-content: center; gap: .5rem; padding: .65rem 1rem; font: 600 14px/1.3 system-ui, sans-serif; box-sizing: border-box; }
+header .nh-merchant-operational-status {
+  display: none;
+}
+body.scrolled header .nh-merchant-operational-status { display: flex; }
+body.scrolled .app-container .nh-merchant-operational-status { display: none; }
 .nh-merchant-operational-status.is-open { background: #ecfdf5; color: #065f46; }
 .nh-merchant-operational-status.is-closed, .nh-merchant-operational-status.is-stale { background: #fff7ed; color: #9a3412; }
 .nh-merchant-operational-status.is-closing-soon { background: #fffbeb; color: #92400e; }

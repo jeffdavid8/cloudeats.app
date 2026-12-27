@@ -1,3 +1,20 @@
+
+
+CloudEats.app - Amazon POS Shopping List
+https://www.amazon.com/hz/wishlist/ls/36C7DB01L88XI?ref_=list_d_wl_lfu_nav_6
+
+
+
+Anker soundcore 2 Portable Bluetooth Speaker, 24-Hour Playtime, IPX7 
+https://www.amazon.com/dp/B01MTB55WH/?coliid=I3DTU9BC93J2UG&colid=36C7DB01L88XI&ref_=list_c_wl_lv_ov_lig_dp_it&th=1
+
+
+
+
+Dashboard Widescreen TouchScreen - GeekLand - GK-AL238-KDS 24-inch Android KDS touchscreen with POE, WIFI, BT – Supports Fresh KDS and other KDS apps.
+https://geekland.co/product/gk-al238-kds-24-inch-android-kds-touchscreen-with-poe-wifi-bt-supports-fresh-kds-square-kds-and-others/?srsltid=AY6E960GqRZwHxcmN9YfjdD_52cnyXkgKxc_Y0Pk1PiyzFooBXQE4ZLXiA0
+
+
 Geekland GK-APU156AD 15.6" Android POS System
 
 

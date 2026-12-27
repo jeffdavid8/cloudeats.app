@@ -56,9 +56,11 @@ if (!defined('MB_RUNNING')) exit;
                 <i class="material-icons">chevron_left</i>
             </button>
             <div style="display: flex; align-items: center; gap: 0.5rem;">
-                <select id="page-selector-top" onchange="NotificationCenter.goToPage(parseInt(this.value))">
-                    <option value="1">Page 1</option>
-                </select>
+                <div style="min-width: 100px; max-width: 100px;">
+                    <select id="page-selector-top" onchange="NotificationCenter.goToPage(parseInt(this.value))">
+                        <option value="1">Page 1</option>
+                    </select>
+                </div>
                 <span id="pagination-info-top" style="min-width: 100px; text-align: center; color: var(--gray-700); white-space: nowrap;">
                     of 1
                 </span>
@@ -83,9 +85,11 @@ if (!defined('MB_RUNNING')) exit;
                 <i class="material-icons">chevron_left</i>
             </button>
             <div style="display: flex; align-items: center; gap: 0.5rem;">
-                <select id="page-selector" onchange="NotificationCenter.goToPage(parseInt(this.value))">
-                    <option value="1">Page 1</option>
-                </select>
+                <div style="min-width: 100px; max-width: 100px;">
+                    <select id="page-selector" onchange="NotificationCenter.goToPage(parseInt(this.value))">
+                        <option value="1">Page 1</option>
+                    </select>
+                </div>
                 <span id="pagination-info" style="min-width: 100px; text-align: center; color: var(--gray-700); white-space: nowrap;">
                     of 1
                 </span>
@@ -148,11 +152,12 @@ if (!defined('MB_RUNNING')) exit;
         padding: 1.5rem;
         box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
         transition: all 150ms ease;
-        display: grid;
+        display: flex;
         grid-template-columns: auto 1fr auto;
         gap: 1rem;
         align-items: flex-start;
     }
+
     .dayMode .notification-card {
         background-color: white;
     }
@@ -166,6 +171,7 @@ if (!defined('MB_RUNNING')) exit;
         background-color: rgba(37, 99, 235, 0.03);
         border-left: 4px solid var(--primary-color);
     }
+
     .dayMode .notification-card.unread {
         background-color: #e3f2fd;
     }
@@ -299,8 +305,13 @@ if (!defined('MB_RUNNING')) exit;
     }
 
     @keyframes spin {
-        0% { transform: rotate(0deg); }
-        100% { transform: rotate(360deg); }
+        0% {
+            transform: rotate(0deg);
+        }
+
+        100% {
+            transform: rotate(360deg);
+        }
     }
 
     /* Page selector dropdown styling */
@@ -373,6 +384,22 @@ if (!defined('MB_RUNNING')) exit;
         color: #e0e0e0;
         padding: 0.5rem;
     }
+
+    /* Mobile/Small Screen: Move actions to next row */
+    @media (max-width: 768px) {
+        .notification-card {
+            flex-wrap: wrap;
+        }
+
+        .notification-card-actions {
+            width: 100%;
+            justify-content: flex-start;
+            margin-top: 0.5rem;
+            padding-top: 0.75rem;
+            border-top: 1px solid var(--gray-300);
+            order: 3;
+        }
+    }
 </style>
 
 <script>
@@ -391,7 +418,9 @@ if (!defined('MB_RUNNING')) exit;
          * Initialize notification center
          */
         init: function() {
+
             //console.log('Initializing NotificationCenter');
+
             this.loadNotifications();
 
             // Listen to SystemStatePoller for real-time customer notification updates
@@ -408,7 +437,7 @@ if (!defined('MB_RUNNING')) exit;
          */
         onPolledNotification: function(notification) {
             //[Neighborhub] NotificationCenter: Received polled notification:', notification);
-            
+
             // Only auto-add if viewing "All" filter to avoid confusing pagination
             if (this.currentFilter !== 'all') {
                 //[Neighborhub] NotificationCenter: Skipping - filter is not "all"');
@@ -512,6 +541,8 @@ if (!defined('MB_RUNNING')) exit;
         loadNotifications: function() {
             const listContainer = document.getElementById('notifications-list');
             if (!listContainer) return;
+            
+            loading(4);
 
             mb.ajax({
                 url: '/?api=neighborhub&action=get_notifications',
@@ -522,6 +553,7 @@ if (!defined('MB_RUNNING')) exit;
                     offset: (this.currentPage - 1) * this.limit
                 }),
                 success: (response) => {
+                    loading(0);
                     if (response.success && response.data) {
                         // Update pagination with total count from API BEFORE rendering
                         if (response.total_count !== undefined) {
@@ -542,6 +574,9 @@ if (!defined('MB_RUNNING')) exit;
                 error: (error) => {
                     console.error('Failed to load notifications:', error);
                     listContainer.innerHTML = '<div class="empty-state-container"><p>Error loading notifications</p></div>';
+                },
+                complete: () => function() {
+                    loading(0);
                 }
             });
         },
@@ -640,12 +675,13 @@ if (!defined('MB_RUNNING')) exit;
             });
 
             container.innerHTML = html;
-            
+
             // Sync polling system with rendered notifications to prevent duplicate prepends
             if (window.systemStatePoller) {
-                window.systemStatePoller.lastCustomerNotificationIds = notificationIds.slice(0, 5);
+                // Track ALL currently visible notification IDs to prevent polling from treating them as "new"
+                window.systemStatePoller.lastCustomerNotificationIds = notificationIds;
             }
-            
+
             this.updatePaginationControls(notifications.length);
         },
 
@@ -841,15 +877,15 @@ if (!defined('MB_RUNNING')) exit;
 
             if (controlsBottom && infoBottom) {
                 const shouldShow = itemCount >= this.limit || this.currentPage > 1;
-                
+
                 if (shouldShow) {
                     if (controlsTop) controlsTop.style.display = 'flex';
                     controlsBottom.style.display = 'flex';
-                    
+
                     const pageText = `of ${this.totalPages || this.currentPage}`;
                     if (infoTop) infoTop.textContent = pageText;
                     infoBottom.textContent = pageText;
-                    
+
                     // Update page selector dropdowns
                     if (selectorTop) this.updatePageSelector(selectorTop);
                     if (selectorBottom) this.updatePageSelector(selectorBottom);
@@ -884,6 +920,7 @@ if (!defined('MB_RUNNING')) exit;
 
             selector.innerHTML = optionsHtml;
             selector.value = this.currentPage;
+            M.FormSelect.init(selector);
         },
 
         /**
@@ -900,6 +937,7 @@ if (!defined('MB_RUNNING')) exit;
             }
 
             this.currentPage = pageNumber;
+            loading(4);
             this.loadNotifications();
         },
 

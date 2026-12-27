@@ -323,6 +323,7 @@ CREATE TABLE neighborhub_orders (
     id INT AUTO_INCREMENT PRIMARY KEY,
     order_number VARCHAR(100) UNIQUE NOT NULL,
     customer_id INT NOT NULL,
+    tracking_token VARCHAR(32),
     merchant_id INT NOT NULL,
     courier_id INT,
     subtotal_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
