@@ -101,7 +101,28 @@ class ModalManager {
 
     const instance = M.Modal.getInstance(el);
     if (instance && instance.isOpen) {
+      // Before closing, store which modals are still in stack
+      const modalIndex = this.stack.indexOf(modalId);
+      const stackAfterClose = this.stack.slice(0, modalIndex);
+      
       instance.close();
+      
+      // After close, if there are modals still in stack, re-open the top one
+      if (stackAfterClose.length > 0) {
+        const nextModalId = stackAfterClose[stackAfterClose.length - 1];
+        const nextModalEl = document.getElementById(nextModalId);
+        if (nextModalEl) {
+          const nextInstance = M.Modal.getInstance(nextModalEl);
+          if (nextInstance) {
+            // Re-open the next modal in stack with a small delay
+            setTimeout(() => {
+              if (!nextInstance.isOpen) {
+                nextInstance.open();
+              }
+            }, 50);
+          }
+        }
+      }
     }
   }
 }

@@ -584,19 +584,8 @@ $guestOrders = !empty($guestCheckoutOrderTokens)
     modal.dataset.orderId = '';
     modal.dataset.trackingToken = '';
     if (typeof CloudEatsModals !== 'undefined') {
+      // ModalManager.close() will automatically re-open the next modal in stack
       CloudEatsModals.close('cancel-guest-order-modal');
-      
-      // If order details modal is still in stack, make sure it's visible
-      if (window.CloudEatsModals.stack.includes('guest-order-detail-modal')) {
-        const orderModal = document.getElementById('guest-order-detail-modal');
-        const orderInstance = M.Modal.getInstance(orderModal);
-        if (orderInstance && !orderInstance.isOpen) {
-          // Reopen the order modal to ensure it's visible
-          setTimeout(() => {
-            orderInstance.open();
-          }, 100);
-        }
-      }
     } else {
       modal.style.display = 'none';
     }
