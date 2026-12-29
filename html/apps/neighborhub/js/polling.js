@@ -525,10 +525,8 @@ class NeighborhubPoller {
     }
 
     // Update global guest order data with fresh polling data
-    if (
-      typeof guestAllOrders !== "undefined" &&
-      typeof guestOrdersData !== "undefined"
-    ) {
+    // Note: guestAllOrders and guestFilteredOrders are initialized in public.dashboard.php
+    if (typeof window.guestAllOrders !== "undefined") {
       // Update the global data array
       window.guestAllOrders = orders;
       window.guestFilteredOrders = [...orders];

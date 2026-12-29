@@ -33,7 +33,7 @@ nh.setLocation = function (coords) {
 };
 
 (function () {
-  const rawStorage = localStorage.getItem("mediabrain");
+  const rawStorage = localStorage.getItem("cloudeats-app");
   if (rawStorage) {
     mb.storage = JSON.parse(rawStorage);
     if (!mb.storage.apps.neighborhub) {
