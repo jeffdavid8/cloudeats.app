@@ -176,16 +176,26 @@ class NeighborhubPoller {
   }
 
   /**
-   * Guest Mode: Poll guest orders from cookie
+   * Guest Mode: Poll guest orders from localStorage tokens
    * Updates: guest order status badges and card display
-   * Guest orders are tracked via tracking tokens in cookies
+   * Guest orders are tracked via tracking tokens in browser localStorage
    */
   pollGuestOrders() {
-    // For guest orders, we fetch the latest order data via an API
-    // The guest orders are stored via tracking tokens in browser cookies
+    // Get tokens from localStorage
+    const tokens = window.GuestOrderStorage ? window.GuestOrderStorage.getTokens() : [];
+    
+    // No tokens means no orders to fetch
+    if (!tokens || tokens.length === 0) {
+      this.updateGuestUI([]);
+      return;
+    }
+
+    // Fetch orders using tokens from localStorage
     mb.ajax({
       url: "/?api=neighborhub&action=get_guest_orders",
-      type: "GET",
+      type: "POST",
+      contentType: "application/json",
+      data: JSON.stringify({ tokens: tokens }),
       success: (response) => {
         if (response.success && response.orders) {
           this.updateGuestUI(response.orders);
@@ -195,10 +205,6 @@ class NeighborhubPoller {
         console.error("[Neighborhub] Guest order polling error:", error);
       },
     });
-  }
-
-  pause() {
-    this.stop();
   }
 
   /**
@@ -575,12 +581,16 @@ class NeighborhubPoller {
 
     switch (state) {
       case "PENDING_CONFIRMATION":
-        colorClass = "orange";
+        colorClass = "orange pulse";
         stateLabel = "Pending Confirmation";
         break;
-      case "CONFIRMED":
+      case "SCHEDULED_PENDING":
         colorClass = "blue";
-        stateLabel = "Confirmed";
+        stateLabel = "Scheduled Pending";
+        break;
+      case "CONFIRMED":
+        colorClass = "orange pulse";
+        stateLabel = "In Progress";
         break;
       case "READY_FOR_PICKUP":
         colorClass = "green";
@@ -1407,7 +1417,7 @@ class SystemStatePoller {
 document.addEventListener("visibilitychange", function () {
   if (typeof window.neighborhubPoller !== "undefined") {
     if (document.hidden) {
-      window.neighborhubPoller.pause();
+      window.neighborhubPoller.stop();
     } else {
       window.neighborhubPoller.resume();
     }

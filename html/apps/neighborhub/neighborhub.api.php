@@ -1267,6 +1267,7 @@ try {
     case 'promote_scheduled_order':
       $app = App::getInstance('neighborhub');
       $db = $app->db;
+      $app->includeModel('customer');
       $app->includeModel('order');
       
       try {
@@ -3621,9 +3622,28 @@ function handle_get_guest_orders($request)
   $app = App::getInstance('neighborhub');
   $app->includeModel('order');
 
-  $tokens = isset($_COOKIE['guest_checkout_orders']) ? json_decode($_COOKIE['guest_checkout_orders'], true) : [];
+  $tokens = [];
+  
+  // Try to get tokens from POST request body first (new localStorage method)
+  if (!empty($request['tokens']) && is_array($request['tokens'])) {
+    $tokens = $request['tokens'];
+  } else {
+    // Fallback to query params for backward compatibility
+    $tokensParam = isset($_GET['tokens']) ? json_decode($_GET['tokens'], true) : [];
+    if (is_array($tokensParam)) {
+      $tokens = $tokensParam;
+    }
+  }
 
-  $orders = Order::getOrdersByTrackingTokens($tokens);
+  // Filter and validate tokens (security: prevent empty strings, limit to 5)
+  $tokens = array_filter(
+    array_slice($tokens, 0, 5),
+    function ($t) {
+      return is_string($t) && !empty(trim($t));
+    }
+  );
+
+  $orders = !empty($tokens) ? Order::getOrdersByTrackingTokens($tokens) : [];
 
   exit(json_encode(array(
     'success' => true,

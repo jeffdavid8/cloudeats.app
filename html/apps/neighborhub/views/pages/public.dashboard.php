@@ -4,15 +4,11 @@ if (!defined('MB_RUNNING')) exit;
 $dashboardUrl = '/?app=neighborhub&view=customer&p=dashboard';
 $checkoutOrderSaved = $this->get('checkout_order_saved', false);
 
-// Read guest orders from cookie directly (works on page reload)
-$guestCheckoutOrderTokens = isset($_COOKIE['guest_checkout_orders'])
-  ? json_decode($_COOKIE['guest_checkout_orders'], true)
-  : [];
+// Get tracking token from checkout success (passed by PHP)
+$trackingTokenFromCheckout = $this->get('guest_checkout_tracking_token', null);
 
-// Fallback to app variable if set during this request (checkout flow)
-if (empty($guestCheckoutOrderTokens) && !empty($this->get('guest_checkout_order_tokens'))) {
-  $guestCheckoutOrderTokens = $this->get('guest_checkout_order_tokens', []);
-}
+// Fetch guest orders using tokens from localStorage (handled by JS + API)
+$guestOrders = [];
 
 if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'checkout_success') {
   $trackingToken = get_var('session_key');
@@ -32,6 +28,14 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
         }
         NHCart.activeMerchantId = <?= ($merchantId) ? $merchantId : 'null' ?>;
         NHCart.clear();
+        
+        // Add tracking token to localStorage after successful checkout
+        const trackingToken = <?= json_encode($trackingTokenFromCheckout) ?>;
+        if (trackingToken && window.GuestOrderStorage) {
+          window.GuestOrderStorage.addToken(trackingToken);
+          console.log('[Checkout Success] Added tracking token to localStorage');
+        }
+        
         const url = new URL(window.location.href);
         url.searchParams.delete('action');
         url.searchParams.delete('session_key');
@@ -42,11 +46,6 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
 <?php
   endif;
 }
-
-// Decode guest orders from cookie
-$guestOrders = !empty($guestCheckoutOrderTokens)
-  ? Order::getOrdersByTrackingTokens($guestCheckoutOrderTokens)
-  : [];
 
 ?>
 
@@ -66,6 +65,7 @@ $guestOrders = !empty($guestCheckoutOrderTokens)
   #guest-orders-list .col {
     flex: 1 1 auto;
     margin: 0;
+    text-align: center;
   }
 
   .nh-order-card {
@@ -74,6 +74,9 @@ $guestOrders = !empty($guestCheckoutOrderTokens)
     height: 100%;
     display: flex;
     flex-direction: column;
+    max-width: 300px;
+    text-align: left;
+    margin: 0 auto;
   }
 
   .nh-order-card .card-content {
@@ -251,9 +254,9 @@ $guestOrders = !empty($guestCheckoutOrderTokens)
 
 <script>
   // Guest Orders Display Configuration - Use window scope for polling.js access
-  const guestOrdersData = <?= json_encode($guestOrders) ?>;
-  window.guestAllOrders = Array.isArray(guestOrdersData) ? guestOrdersData : [];
-  window.guestFilteredOrders = [...window.guestAllOrders];
+  // Start empty - we'll fetch orders from API based on localStorage tokens
+  window.guestAllOrders = [];
+  window.guestFilteredOrders = [];
   window.guestCurrentPage = 1;
   const guestItemsPerPage = 6;
   window.guestCurrentDetailOrderId = null; // Track which order is shown in detail modal
@@ -716,11 +719,36 @@ $guestOrders = !empty($guestCheckoutOrderTokens)
    * Initialize on page load
    */
   document.addEventListener('DOMContentLoaded', function() {
-    renderGuestOrders();
-
-    // Initialize guest order poller if we have orders
-    if (guestAllOrders.length > 0) {
-      window.guestOrderPoller = new NeighborhubPoller('guest', null);
+    // Fetch guest orders from API if we have stored tokens in localStorage
+    if (window.GuestOrderStorage) {
+      const tokens = window.GuestOrderStorage.getTokens();
+      if (tokens && tokens.length > 0) {
+        // Fetch orders from API
+        mb.ajax({
+          url: "/?api=neighborhub&action=get_guest_orders",
+          type: "POST",
+          contentType: "application/json",
+          data: JSON.stringify({ tokens: tokens }),
+          success: (response) => {
+            if (response.success && response.orders) {
+              window.guestAllOrders = Array.isArray(response.orders) ? response.orders : [];
+              window.guestFilteredOrders = [...window.guestAllOrders];
+              renderGuestOrders();
+              
+              // Initialize guest order poller if we have orders
+              if (window.guestAllOrders.length > 0) {
+                window.guestOrderPoller = new NeighborhubPoller('guest', null);
+              }
+            }
+          },
+          error: (xhr, status, error) => {
+            console.error("[Public Dashboard] Failed to fetch guest orders:", error);
+          }
+        });
+      }
     }
+    
+    // Initial render (empty until orders load)
+    renderGuestOrders();
   });
 </script>

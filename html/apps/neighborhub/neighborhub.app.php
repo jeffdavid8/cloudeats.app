@@ -54,6 +54,7 @@ function neighborhub_info(&$app)
       'apps/neighborhub/css/merchant-operational-status.css',
     ),
     'scripts' => array(
+      'apps/neighborhub/js/guest-storage.js',
       'apps/neighborhub/js/notification-poller.js',
       'apps/neighborhub/js/neighborhub.init.js',
       'apps/neighborhub/js/merchant-operational-status.js',
@@ -204,35 +205,13 @@ function neighborhub_init(&$app)
         case 'checkout_success':
           $app->processAction('order/create.order');
           
-          $guestTokens = isset($_COOKIE['guest_checkout_orders'])
-            ? json_decode($_COOKIE['guest_checkout_orders'], true)
-            : [];
-          // Store tracking token in cookie for guest orders
+          // Get tracking token from session for guest orders
           $trackingToken = get_var('session_key');
           if ($trackingToken && isset($_SESSION[$trackingToken])) {
-
-            if (!is_array($guestTokens)) {
-              $guestTokens = [];
-            }
-
-            if (!in_array($trackingToken, $guestTokens, true)) {
-              $guestTokens[] = $trackingToken;
-            }
-
-            // Keep only last 5 orders
-            $guestTokens = array_slice($guestTokens, -5);
-
-            setcookie('guest_checkout_orders', json_encode($guestTokens), [
-              'expires'  => time() + (86400 * 7),
-              'path'     => '/',
-              'secure'   => true,
-              'httponly' => false,
-              'samesite' => 'Lax',
-            ]);
-            $_COOKIE['guest_checkout_orders'] = json_encode($guestTokens);
+            // Pass token to frontend via app context
+            // GuestOrderStorage.js will handle storage in localStorage
+            $app->set('guest_checkout_tracking_token', $trackingToken);
           }
-
-          $app->set('guest_checkout_order_tokens', $guestTokens);
           break;
 
         case 'checkout_cancelled':
