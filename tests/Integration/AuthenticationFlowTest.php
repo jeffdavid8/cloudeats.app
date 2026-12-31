@@ -6,6 +6,8 @@ use PHPUnit\Framework\TestCase;
 
 class AuthenticationFlowTest extends TestCase
 {
+    private \AuthManager $auth;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -14,6 +16,12 @@ class AuthenticationFlowTest extends TestCase
         if (ob_get_length()) {
             ob_clean();
         }
+
+        $db = new \PDO('sqlite::memory:');
+        $db->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+        $db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT, role TEXT, is_admin INTEGER)');
+        $db->exec("INSERT INTO users VALUES (1, 'admin', 'admin', 1), (2, 'normaluser', 'user', 0), (3, 'testuser', 'user', 0)");
+        $this->auth = new \AuthManager($db);
     }
 
     protected function tearDown(): void
@@ -31,11 +39,11 @@ class AuthenticationFlowTest extends TestCase
         $this->assertEmpty($_SESSION);
         
         // Test that admin check fails for anonymous users
-        $this->assertFalse(\AuthManager::userIsAdmin(null));
-        $this->assertFalse(\AuthManager::userIsAdmin(''));
+        $this->assertFalse($this->auth->userIsAdmin(null));
+        $this->assertFalse($this->auth->userIsAdmin(''));
         
         // Anonymous should not be admin via array format either
-        $this->assertFalse(\AuthManager::userIsAdmin([]));
+        $this->assertFalse($this->auth->userIsAdmin([]));
     }
 
     public function testNormalUserSession()
@@ -52,7 +60,7 @@ class AuthenticationFlowTest extends TestCase
         // Verify normal user is not admin
         $this->assertFalse($user['is_admin']);
         $this->assertEquals('user', $user['role']);
-        $this->assertFalse(\AuthManager::userIsAdmin($user));
+        $this->assertFalse($this->auth->userIsAdmin(['id' => 2] + $user));
     }
 
     public function testAdminUserSession()
@@ -63,15 +71,22 @@ class AuthenticationFlowTest extends TestCase
         // Verify admin privileges
         $this->assertTrue($user['is_admin']);
         $this->assertEquals('admin', $user['role']);
-        $this->assertTrue(\AuthManager::userIsAdmin($user));
+        $this->assertTrue($this->auth->userIsAdmin(['id' => 1] + $user));
+    }
+
+    public function testSessionArrayIsMatchedByIdNotDisplayName()
+    {
+        // A social-login display name must not inherit another account's admin rights.
+        $this->assertFalse($this->auth->userIsAdmin(['id' => 2, 'username' => 'admin', 'is_admin' => true]));
+        $this->assertFalse($this->auth->userIsAdmin(['username' => 'admin']));
     }
 
     public function testLegacyStringUserCheck()
     {
         // Test legacy string-based user checking (for backward compatibility)
-        $this->assertTrue(\AuthManager::userIsAdmin('admin'));
-        $this->assertFalse(\AuthManager::userIsAdmin('user'));
-        $this->assertFalse(\AuthManager::userIsAdmin('normaluser'));
+        $this->assertTrue($this->auth->userIsAdmin('admin'));
+        $this->assertFalse($this->auth->userIsAdmin('user'));
+        $this->assertFalse($this->auth->userIsAdmin('normaluser'));
     }
 
     public function testSessionTimeout()
@@ -96,7 +111,7 @@ class AuthenticationFlowTest extends TestCase
         $this->assertEquals($token1, $token2);
         
         // Token should persist in session
-        $this->assertEquals($token1, $_SESSION['_csrf_token']);
+        $this->assertEquals($token1, $_SESSION['csrf_token']);
     }
 
     public function testCsrfTokenValidation()
@@ -122,7 +137,7 @@ class AuthenticationFlowTest extends TestCase
         
         // Login as normal user
         createTestUserSession('testuser', false);
-        $this->assertFalse(\AuthManager::userIsAdmin($_SESSION['user']));
+        $this->assertFalse($this->auth->userIsAdmin(['id' => 3] + $_SESSION['user']));
         
         // Clear session (logout)
         clearTestSession();
@@ -130,7 +145,7 @@ class AuthenticationFlowTest extends TestCase
         
         // Login as admin
         createTestUserSession('admin', true);
-        $this->assertTrue(\AuthManager::userIsAdmin($_SESSION['user']));
+        $this->assertTrue($this->auth->userIsAdmin(['id' => 1] + $_SESSION['user']));
     }
 }
 ?>

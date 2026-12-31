@@ -1,6 +1,8 @@
 <?php
 
 define('MB_RUNNING', true);
+// stderr carries the JSON state the test parses, so keep error_log() out of it
+ini_set('error_log', PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null');
 
 class App
 {
@@ -48,7 +50,7 @@ class Merchant
 
     public static function canScheduleOrders($merchant): array
     {
-        return ['allowed' => true, 'message' => ''];
+        return ['allowed' => self::$mode !== 'closed', 'message' => ''];
     }
 }
 

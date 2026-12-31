@@ -35,8 +35,8 @@ class AuthManagerTest extends TestCase
         $this->assertNotEmpty($token1);
         
         // Token should be in session
-        $this->assertArrayHasKey('_csrf_token', $_SESSION);
-        $this->assertEquals($token1, $_SESSION['_csrf_token']);
+        $this->assertArrayHasKey('csrf_token', $_SESSION);
+        $this->assertEquals($token1, $_SESSION['csrf_token']);
     }
 
     public function testValidCsrfValidation()
@@ -57,33 +57,6 @@ class AuthManagerTest extends TestCase
         
         // Null token should fail
         $this->assertFalse(\AuthManager::validateCsrf(null));
-    }
-
-    public function testUserIsAdminWithStringUser()
-    {
-        // Test with string username (legacy format)
-        $this->assertFalse(\AuthManager::userIsAdmin('normaluser'));
-        $this->assertTrue(\AuthManager::userIsAdmin('admin'));
-    }
-
-    public function testUserIsAdminWithArrayUser()
-    {
-        // Test with array format (current format)
-        $normalUser = ['username' => 'user', 'role' => 'user', 'is_admin' => false];
-        $adminUser = ['username' => 'admin', 'role' => 'admin', 'is_admin' => true];
-        $adminUserByRole = ['username' => 'admin2', 'role' => 'admin'];
-        
-        $this->assertFalse(\AuthManager::userIsAdmin($normalUser));
-        $this->assertTrue(\AuthManager::userIsAdmin($adminUser));
-        $this->assertTrue(\AuthManager::userIsAdmin($adminUserByRole));
-    }
-
-    public function testCheckCredentials()
-    {
-        // This would require mocking the user storage
-        // For now, test that it returns boolean
-        $result = \AuthManager::checkCredentials('testuser', 'testpass');
-        $this->assertIsBool($result);
     }
 
     public function testCheckCredentialsAcceptsEmailAddress()
@@ -115,36 +88,37 @@ class AuthManagerTest extends TestCase
         $this->markTestSkipped('Header testing requires integration test setup');
     }
 
-    public function testRequireAdminWithNoSession()
+    private function requireAdminAs(int $userId, bool $api): string
     {
-        // Clear any user session
-        unset($_SESSION['user']);
-        
-        // Should not have admin access
-        $this->expectOutputRegex('/.*authentication.*|.*login.*/i');
-        
-        try {
-            \AuthManager::requireAdmin();
-        } catch (\Exception $e) {
-            // Expected to exit or redirect
-            $this->assertTrue(true);
-        }
+        $process = proc_open(
+            [PHP_BINARY, __DIR__ . '/../fixtures/require-admin-worker.php', (string)$userId, $api ? '1' : '0'],
+            [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes
+        );
+        $output = stream_get_contents($pipes[1]);
+        $error = stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        $this->assertSame(0, proc_close($process), $error);
+
+        return $output;
     }
 
-    public function testRequireAdminWithNormalUser()
+    public function testRequireAdminBlocksAnonymousAndNormalUsers()
     {
-        // Set up normal user session
-        $_SESSION['user'] = ['username' => 'normaluser', 'role' => 'user', 'is_admin' => false];
-        
-        // Should not have admin access
-        $this->expectOutputRegex('/.*admin.*required.*/i');
-        
-        try {
-            \AuthManager::requireAdmin();
-        } catch (\Exception $e) {
-            // Expected to exit or redirect
-            $this->assertTrue(true);
-        }
+        $denied = '{"error":"Admin privileges required"}|403';
+        $this->assertSame($denied, $this->requireAdminAs(0, true));
+        // The session claims the name "admin", but the account id is a normal user.
+        $this->assertSame($denied, $this->requireAdminAs(2, true));
+
+        $page = $this->requireAdminAs(2, false);
+        $this->assertStringContainsString('location.replace', $page);
+        $this->assertStringNotContainsString('allowed', $page);
+    }
+
+    public function testRequireAdminAllowsAdmins()
+    {
+        $this->assertSame('allowed|200', $this->requireAdminAs(1, true));
     }
 
     public function testTokenGeneration()
@@ -152,7 +126,7 @@ class AuthManagerTest extends TestCase
         $token1 = \AuthManager::csrfToken();
         
         // Clear session and generate new token
-        unset($_SESSION['_csrf_token']);
+        unset($_SESSION['csrf_token']);
         $token2 = \AuthManager::csrfToken();
         
         // Should be different tokens

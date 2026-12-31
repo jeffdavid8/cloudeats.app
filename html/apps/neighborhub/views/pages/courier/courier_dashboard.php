@@ -34,6 +34,18 @@ $deliveryHistory = $app->get('delivery_history', array());
 // Determine if courier has active delivery
 $hasActiveDelivery = !empty($activeDeliveries);
 $activeDelivery = $hasActiveDelivery ? $activeDeliveries[0] : null;
+$activeDeliveryProofUrl = '';
+if ($activeDelivery) {
+    $proofStmt = $app->db->prepare(
+        "SELECT image_url
+         FROM neighborhub_images
+         WHERE parent_type = 'order' AND parent_id = ? AND type = 'delivery_proof'
+         ORDER BY id DESC
+         LIMIT 1"
+    );
+    $proofStmt->execute([(int) $activeDelivery['id']]);
+    $activeDeliveryProofUrl = (string) ($proofStmt->fetchColumn() ?: '');
+}
 ?>
 
 
@@ -233,8 +245,75 @@ $activeDelivery = $hasActiveDelivery ? $activeDeliveries[0] : null;
                             </div>
                         </div>
 
-                        <!-- Action Button -->
-                        <button type="button" class="nh-btn nh-btn-success" onclick="completeDelivery(<?php echo intval($activeDelivery['id']); ?>)" style="width: 100%; padding: 1rem; font-size: 1.125rem;">
+                        <?php
+                        $deliveryLocation = json_decode($activeDelivery['meta'] ?? '', true)['delivery_location'] ?? [];
+                        $courierMapData = [
+                            'destination' => ['lat' => $deliveryLocation['lat'] ?? null, 'lng' => $deliveryLocation['lon'] ?? null],
+                            'pickup' => ['lat' => $activeDelivery['merchant_lat'] ?? null, 'lng' => $activeDelivery['merchant_lng'] ?? null],
+                            'arrivalRadius' => Order::ARRIVAL_RADIUS_METERS,
+                        ];
+                        ?>
+                        <div style="margin-bottom: 2rem;">
+                            <div id="courier-delivery-map" data-map="<?php echo htmlspecialchars(json_encode($courierMapData), ENT_QUOTES, 'UTF-8'); ?>"></div>
+                            <p style="margin: 0.5rem 0 0; color: var(--gray-500); font-size: 0.875rem;">
+                                <?php if (is_numeric($deliveryLocation['lat'] ?? null) && is_numeric($deliveryLocation['lon'] ?? null)): ?>
+                                    The shaded circle is the arrival zone. Use turn-by-turn guidance for road directions.
+                                <?php else: ?>
+                                    This destination has no map coordinates. Use the address above.
+                                <?php endif; ?>
+                            </p>
+                        </div>
+
+                        <?php $hasArrived = !empty($activeDelivery['arrived_at']); ?>
+                        <div style="margin-bottom: 1.5rem;">
+                            <div id="courier-arrived-banner" class="nh-alert nh-alert-info" role="status" tabindex="-1"
+                                style="display: <?php echo $hasArrived ? 'block' : 'none'; ?>;">
+                                <p class="nh-alert-message"><strong>You’ve arrived.</strong> Confirm the delivery below.</p>
+                            </div>
+                            <?php if (!$hasArrived): ?>
+                                <button type="button" class="nh-btn nh-btn-secondary" id="mark-arrived-button"
+                                    onclick="markArrived(<?php echo intval($activeDelivery['id']); ?>, this)"
+                                    style="width: 100%;">
+                                    📍 I’ve arrived
+                                </button>
+                            <?php endif; ?>
+                        </div>
+
+                        <div style="padding: 1.5rem; border: 1px solid var(--gray-200); border-radius: var(--border-radius-base); margin-bottom: 1.5rem;">
+                            <fieldset style="border: 0;">
+                                <legend style="font-weight: 700; margin-bottom: 0.75rem;">Delivery confirmation</legend>
+                                <label style="display: flex; gap: 0.5rem; align-items: flex-start; margin-bottom: 0.75rem;">
+                                    <input type="radio" name="delivery_method" value="left_at_door" checked onchange="updateDeliveryConfirmation()">
+                                    <span>Left at the customer’s door (photo required)</span>
+                                </label>
+                                <label style="display: flex; gap: 0.5rem; align-items: flex-start;">
+                                    <input type="radio" name="delivery_method" value="handed_to_customer" onchange="updateDeliveryConfirmation()">
+                                    <span>Handed directly to the customer (no photo required)</span>
+                                </label>
+                            </fieldset>
+
+                            <div id="delivery-proof-widget"
+                                data-uploaded="<?php echo $activeDeliveryProofUrl !== '' ? 'true' : 'false'; ?>"
+                                data-uploading="false"
+                                style="margin-top: 1rem;">
+                                <label for="delivery-proof-input" style="display: block; font-weight: 600; margin-bottom: 0.5rem;">Take or choose a delivery photo</label>
+                                <input id="delivery-proof-input" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onchange="previewDeliveryProof(this)">
+                                <p style="margin: 0.5rem 0; color: var(--gray-500); font-size: 0.875rem;">Max 5 MB. Photograph the delivered order, not the customer.</p>
+                                <img id="delivery-proof-preview"
+                                    src="<?php echo htmlspecialchars($activeDeliveryProofUrl, ENT_QUOTES, 'UTF-8'); ?>"
+                                    alt="Delivery proof preview"
+                                    style="display: <?php echo $activeDeliveryProofUrl !== '' ? 'block' : 'none'; ?>; max-width: 100%; max-height: 240px; object-fit: contain; border-radius: 8px; margin: 0.75rem 0;">
+                                <button type="button" class="nh-btn nh-btn-secondary" id="delivery-proof-upload" onclick="uploadDeliveryProof(<?php echo intval($activeDelivery['id']); ?>, this)" disabled>
+                                    Upload delivery photo
+                                </button>
+                                <p id="delivery-proof-status" role="status" aria-live="polite" style="margin: 0.5rem 0 0;"><?php echo $activeDeliveryProofUrl !== '' ? 'Delivery photo already uploaded.' : ''; ?></p>
+                            </div>
+                        </div>
+
+                        <button type="button" class="nh-btn nh-btn-success" id="complete-delivery-button"
+                            onclick="completeDelivery(<?php echo intval($activeDelivery['id']); ?>, this)"
+                            disabled
+                            style="width: 100%; padding: 1rem; font-size: 1.125rem;">
                             ✓ Mark Order as Delivered
                         </button>
                     </div>
@@ -412,6 +491,11 @@ $activeDelivery = $hasActiveDelivery ? $activeDeliveries[0] : null;
         lastLocationLng: null,
     };
     var isTrackingLocation = false;
+    var locationReadPending = false;
+    var screenWakeLock = null;
+    var courierMap = null;
+    var courierMapData = null;
+    var activeDeliveryId = <?php echo $activeDelivery ? intval($activeDelivery['id']) : 'null'; ?>;
     window.courierMesh = null; // Our direct P2P pipeline node instance
 
     /**
@@ -533,14 +617,67 @@ $activeDelivery = $hasActiveDelivery ? $activeDeliveries[0] : null;
             data: JSON.stringify({
                 courier_id: <?php echo intval($courierId); ?>,
                 latitude: latNum,
-                longitude: lngNum
+                longitude: lngNum,
+                accuracy: nh.courier.lastLocationAccuracy
             }),
             contentType: 'application/json',
             dataType: 'json',
             success: function(response) {
                 if (response.success) {
                     console.log('Server Database Coordinate Backup Saved.');
+                    if ((response.arrived_order_ids || []).indexOf(activeDeliveryId) !== -1) {
+                        showCourierArrived();
+                    }
                 }
+            }
+        });
+    }
+
+    function showCourierArrived() {
+        var banner = document.getElementById('courier-arrived-banner');
+        if (!banner || banner.style.display !== 'none') {
+            return;
+        }
+
+        banner.style.display = 'block';
+        var button = document.getElementById('mark-arrived-button');
+        if (button) {
+            button.style.display = 'none';
+        }
+        banner.scrollIntoView({
+            behavior: 'smooth',
+            block: 'center'
+        });
+        banner.focus({
+            preventScroll: true
+        });
+        if (navigator.vibrate) {
+            navigator.vibrate(200);
+        }
+        nh.notify('You’ve arrived at the delivery address.', 'green');
+    }
+
+    function markArrived(orderId, button) {
+        button.disabled = true;
+        mb.ajax({
+            type: 'POST',
+            url: '/?api=neighborhub&action=mark_arrived',
+            data: JSON.stringify({
+                order_id: orderId
+            }),
+            contentType: 'application/json',
+            dataType: 'json',
+            success: function(response) {
+                if (response.success) {
+                    showCourierArrived();
+                } else {
+                    button.disabled = false;
+                    alert(response.error || 'Could not record your arrival. Please try again.');
+                }
+            },
+            error: function() {
+                button.disabled = false;
+                alert('Could not record your arrival. Please try again.');
             }
         });
     }
@@ -548,21 +685,124 @@ $activeDelivery = $hasActiveDelivery ? $activeDeliveries[0] : null;
     /**
      * Complete Delivery Routine (Cleanly closes the Mesh)
      */
-    function completeDelivery(orderId) {
-        if (!confirm('Mark this order as delivered? This will complete your assignment.')) {
+    function updateDeliveryConfirmation() {
+        var method = document.querySelector('input[name="delivery_method"]:checked');
+        var proofWidget = document.getElementById('delivery-proof-widget');
+        var completeButton = document.getElementById('complete-delivery-button');
+        if (!proofWidget || !completeButton) {
+            return;
+        }
+        var proofRequired = method && method.value === 'left_at_door';
+
+        proofWidget.style.display = proofRequired ? 'block' : 'none';
+        completeButton.disabled = !method || proofWidget.dataset.uploading === 'true'
+            || (proofRequired && proofWidget.dataset.uploaded !== 'true');
+        completeButton.textContent = method && method.value === 'handed_to_customer'
+            ? '✓ Confirm Handoff & Complete'
+            : '✓ Mark Order as Delivered';
+    }
+
+    function previewDeliveryProof(input) {
+        var proofWidget = document.getElementById('delivery-proof-widget');
+        var preview = document.getElementById('delivery-proof-preview');
+        var uploadButton = document.getElementById('delivery-proof-upload');
+        var status = document.getElementById('delivery-proof-status');
+        var file = input.files && input.files[0];
+
+        if (!file) {
+            uploadButton.disabled = true;
             return;
         }
 
-        var btn = event.target;
-        btn.disabled = true;
-        btn.textContent = 'Completing...';
+        preview.src = URL.createObjectURL(file);
+        preview.style.display = 'block';
+        proofWidget.dataset.uploaded = 'false';
+        uploadButton.disabled = false;
+        status.textContent = 'Photo selected. Upload it to continue.';
+        updateDeliveryConfirmation();
+    }
+
+    function uploadDeliveryProof(orderId, button) {
+        var input = document.getElementById('delivery-proof-input');
+        var proofWidget = document.getElementById('delivery-proof-widget');
+        var preview = document.getElementById('delivery-proof-preview');
+        var status = document.getElementById('delivery-proof-status');
+        var file = input.files && input.files[0];
+
+        if (!file) {
+            status.textContent = 'Choose a photo before uploading.';
+            return;
+        }
+        if (file.size > 5 * 1024 * 1024) {
+            status.textContent = 'The photo must be 5 MB or smaller.';
+            return;
+        }
+
+        var formData = new FormData();
+        formData.append('order_id', orderId);
+        formData.append('delivery_photo', file);
+        proofWidget.dataset.uploading = 'true';
+        button.disabled = true;
+        button.textContent = 'Uploading...';
+        status.textContent = 'Uploading delivery photo...';
+        updateDeliveryConfirmation();
+
+        mb.ajax({
+            type: 'POST',
+            url: '/?api=neighborhub&action=upload_delivery_proof',
+            data: formData,
+            processData: false,
+            contentType: false,
+            dataType: 'json',
+            success: function(response) {
+                if (!response.success || !response.image_url) {
+                    status.textContent = response.error || 'The photo could not be uploaded.';
+                    return;
+                }
+
+                preview.src = response.image_url;
+                proofWidget.dataset.uploaded = 'true';
+                input.value = '';
+                status.textContent = 'Delivery photo uploaded.';
+            },
+            error: function(xhr) {
+                var response = xhr.responseJSON || {};
+                status.textContent = response.error || 'The photo upload failed. Please try again.';
+            },
+            complete: function() {
+                proofWidget.dataset.uploading = 'false';
+                button.disabled = !input.files || !input.files[0];
+                button.textContent = 'Upload delivery photo';
+                updateDeliveryConfirmation();
+            }
+        });
+    }
+
+    function completeDelivery(orderId, button) {
+        var selectedMethod = document.querySelector('input[name="delivery_method"]:checked');
+        if (!selectedMethod) {
+            alert('Choose how the order was delivered.');
+            return;
+        }
+
+        var deliveryMethod = selectedMethod.value;
+        var confirmation = deliveryMethod === 'handed_to_customer'
+            ? 'Confirm that you handed this order directly to the customer?'
+            : 'Mark this order as delivered at the customer’s door?';
+        if (!confirm(confirmation)) {
+            return;
+        }
+
+        button.disabled = true;
+        button.textContent = 'Completing...';
 
         mb.ajax({
             type: 'POST',
             url: '/?api=neighborhub&action=complete_delivery',
             data: JSON.stringify({
                 order_id: orderId,
-                courier_id: <?php echo intval($courierId); ?>
+                courier_id: <?php echo intval($courierId); ?>,
+                delivery_method: deliveryMethod
             }),
             contentType: 'application/json',
             dataType: 'json',
@@ -588,21 +828,35 @@ $activeDelivery = $hasActiveDelivery ? $activeDeliveries[0] : null;
                     }, 1500);
                 } else {
                     alert('Failed to complete delivery: ' + (response.error || 'Unknown error'));
-                    btn.disabled = false;
-                    btn.textContent = '✓ Mark Order as Delivered';
+                    button.disabled = false;
+                    updateDeliveryConfirmation();
                 }
+            },
+            error: function(xhr) {
+                var response = xhr.responseJSON || {};
+                alert('Failed to complete delivery: ' + (response.error || 'Please try again.'));
+                updateDeliveryConfirmation();
             }
         });
     }
 
     // Auto-launch the broadcaster tower on load if a delivery route is currently running
     document.addEventListener('DOMContentLoaded', function() {
+        updateDeliveryConfirmation();
         window.neighborhubPoller = new NeighborhubPoller('courier', <?php echo intval($courierId); ?>);
         
         // Initialize system state polling for courier notifications and status
         const systemStatePoller = new SystemStatePoller('courier', <?php echo intval($userId); ?>);
         systemStatePoller.courierId = <?php echo intval($courierId); ?>;
         window.systemStatePoller = systemStatePoller;
+
+        var mapElement = document.getElementById('courier-delivery-map');
+        if (mapElement && window.L) {
+            courierMapData = JSON.parse(mapElement.dataset.map);
+            courierMap = NhDeliveryMap.create(mapElement);
+            courierMap.update(courierMapData);
+            setTimeout(courierMap.resize, 300);
+        }
 
         startLocationTracking();
 
@@ -612,7 +866,59 @@ $activeDelivery = $hasActiveDelivery ? $activeDeliveries[0] : null;
     });
 
     /**
-     * Start location tracking and send coordinates to server every 15 seconds
+     * Read high-accuracy GPS and send it to the server. No IP fallback:
+     * city-level positions are unusable for arrival detection.
+     */
+    function readCourierPosition() {
+        if (!navigator.geolocation || locationReadPending) {
+            return;
+        }
+
+        locationReadPending = true;
+        navigator.geolocation.getCurrentPosition(function(position) {
+            locationReadPending = false;
+            nh.courier.lastLocationLat = position.coords.latitude.toFixed(6);
+            nh.courier.lastLocationLng = position.coords.longitude.toFixed(6);
+            nh.courier.lastLocationAccuracy = position.coords.accuracy;
+            if (courierMap) {
+                courierMapData.courier = {
+                    lat: position.coords.latitude,
+                    lng: position.coords.longitude
+                };
+                courierMap.update(courierMapData);
+            }
+            sendLocationUpdate();
+        }, function(error) {
+            locationReadPending = false;
+            console.warn('Courier location unavailable:', error.message);
+        }, {
+            enableHighAccuracy: true,
+            maximumAge: 0,
+            timeout: 9000
+        });
+    }
+
+    // Keeps the screen from sleeping mid-delivery; browsers release it when the page is hidden
+    function keepScreenAwake() {
+        if (!activeDeliveryId || !navigator.wakeLock || document.visibilityState !== 'visible') {
+            return;
+        }
+        navigator.wakeLock.request('screen').then(function(lock) {
+            screenWakeLock = lock;
+        }).catch(function(error) {
+            console.warn('Screen wake lock unavailable:', error.message);
+        });
+    }
+
+    document.addEventListener('visibilitychange', function() {
+        if (isTrackingLocation && document.visibilityState === 'visible') {
+            readCourierPosition();
+            keepScreenAwake();
+        }
+    });
+
+    /**
+     * Start location tracking and send coordinates to server every 10 seconds
      */
     function startLocationTracking() {
         if (isTrackingLocation) {
@@ -620,22 +926,9 @@ $activeDelivery = $hasActiveDelivery ? $activeDeliveries[0] : null;
         }
 
         isTrackingLocation = true;
-
-        mb.geoLocate(function(position) {
-            nh.courier.lastLocationLat = position.lat;
-            nh.courier.lastLocationLng = position.lng;
-            sendLocationUpdate();
-            courierLocationInterval = setInterval(function() {
-                mb.geoLocate(
-                    function(position) {
-                        nh.courier.lastLocationLat = position.latitude;
-                        nh.courier.lastLocationLng = position.longitude;
-                        sendLocationUpdate();
-                    }
-                );
-                return false;
-            }, 15000); // 15 seconds
-        });
+        readCourierPosition();
+        courierLocationInterval = setInterval(readCourierPosition, 10000);
+        keepScreenAwake();
     }
 
     /**
@@ -643,6 +936,11 @@ $activeDelivery = $hasActiveDelivery ? $activeDeliveries[0] : null;
      */
     function stopLocationTracking() {
         isTrackingLocation = false;
+
+        if (screenWakeLock) {
+            screenWakeLock.release();
+            screenWakeLock = null;
+        }
 
         if (courierLocationInterval) {
             clearInterval(courierLocationInterval);

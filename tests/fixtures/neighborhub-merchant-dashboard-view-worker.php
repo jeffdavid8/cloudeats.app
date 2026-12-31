@@ -47,6 +47,11 @@ class DashboardViewContext
     }
 }
 
+function get_var($name, $default = null)
+{
+    return $_GET[$name] ?? $default;
+}
+
 $context = new DashboardViewContext();
 ob_start();
 $context->render();

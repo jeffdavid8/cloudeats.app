@@ -27,7 +27,8 @@ final class NeighborhubOperationalApiTest extends TestCase
         self::assertSame(200, $status);
         self::assertSame(PHP_SESSION_NONE, $sessionStatus);
         self::assertSame(10, $body['merchant_id']);
-        self::assertSame('closed', $body['operational_status']['status']);
+        self::assertSame('closed', $body['data']['status']);
+        self::assertFalse($body['data']['can_schedule']);
         self::assertSame(400, $this->request('get_merchant_operational_status', 'invalid')[0]);
         self::assertSame(404, $this->request('get_merchant_operational_status', '11')[0]);
     }

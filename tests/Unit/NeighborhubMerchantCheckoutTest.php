@@ -83,10 +83,11 @@ final class NeighborhubMerchantCheckoutTest extends TestCase
         self::assertTrue($result['context']['checkout_order_saved']);
         self::assertSame('success', $result['notifications'][0]['type']);
         self::assertSame(55, $result['order_id']);
-        self::assertSame(10, $result['create_args'][1]);
-        self::assertEquals(20, $result['create_args'][3]);
-        self::assertSame('PENDING_CONFIRMATION', $result['create_args'][14]);
-        self::assertTrue($result['create_args'][17]);
+        self::assertSame('test-checkout-session', $result['create_args'][1]);
+        self::assertSame(10, $result['create_args'][2]);
+        self::assertEquals(20, $result['create_args'][4]);
+        self::assertSame('PENDING_CONFIRMATION', $result['create_args'][15]);
+        self::assertTrue($result['create_args'][18]);
     }
 
     public function testSandboxManualDeliveryCheckoutKeepsServerPricesAndDeliveryDetails(): void
@@ -135,13 +136,13 @@ final class NeighborhubMerchantCheckoutTest extends TestCase
         self::assertTrue($result['context']['checkout_order_saved']);
         self::assertSame('success', $result['notifications'][0]['type']);
         self::assertStringContainsString('No payment was collected', $result['notifications'][0]['message']);
-        self::assertSame(1, $result['create_args'][6]);
-        self::assertEquals(3.50, $result['create_args'][7]);
-        self::assertEquals($pendingOrder['total_amount'], $result['create_args'][10]);
-        self::assertSame('123 Synthetic Street', $result['create_args'][12]);
-        self::assertSame('Ring bell', $result['create_args'][13]);
-        self::assertSame('PENDING_CONFIRMATION', $result['create_args'][14]);
-        self::assertTrue($result['create_args'][17]);
+        self::assertSame(1, $result['create_args'][7]);
+        self::assertEquals(3.50, $result['create_args'][8]);
+        self::assertEquals($pendingOrder['total_amount'], $result['create_args'][11]);
+        self::assertSame('123 Synthetic Street', $result['create_args'][13]);
+        self::assertSame('Ring bell', $result['create_args'][14]);
+        self::assertSame('PENDING_CONFIRMATION', $result['create_args'][15]);
+        self::assertTrue($result['create_args'][18]);
     }
 
     public function testMerchantDashboardRendersOrderQueuesAndStoreStatus(): void

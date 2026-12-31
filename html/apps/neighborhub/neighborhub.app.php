@@ -63,6 +63,7 @@ function neighborhub_info(&$app)
       'apps/neighborhub/js/signup.js',
       //'./js/vis-network.min.js',
       './js/leaflet.js',
+      'apps/neighborhub/js/delivery-map.js',
       //'https://www.youtube.com/iframe_api',
     ),
   );
@@ -393,7 +394,7 @@ function neighborhub_render_body(&$app)
 
           // 3. Fetch Active Staff Roster with a user table join to get names/emails
           $staff_stmt = $db->prepare("
-              SELECT mu.user_id, mu.staff_role, u.email, u.username 
+              SELECT mu.id, mu.user_id, mu.staff_role, u.email, u.username
               FROM neighborhub_merchant_users mu
               JOIN users u ON mu.user_id = u.id
               WHERE mu.merchant_id = ? AND mu.status = 'active'
@@ -847,7 +848,17 @@ function neighborhub_init_customer_context(&$app)
       $reorderOrder = Order::getOrderById($reorderFromId);
 
       // Safety check: ensure order exists and belongs to the current merchant
-      if ($reorderOrder && $reorderOrder['merchant_id'] == $merchantId) {
+      if (
+        $reorderOrder && $reorderOrder['merchant_id'] == $merchantId
+        && (
+          !empty($_SESSION['nh_reorder_grants'][(int) $reorderFromId])
+          || array_intersect(['admin', 'customer'], Order::getViewerRoles(
+            $reorderOrder,
+            (int) ($_SESSION['user']['id'] ?? 0),
+            !empty($app->user->is_admin)
+          ))
+        )
+      ) {
         $app->set('reorder_items', $reorderOrder['items']);
       }
     }
@@ -1100,7 +1111,7 @@ function neighborhub_init_merchant_context(&$app, $merchantId = null)
 
 
     // Query staff relationship from neighborhub_merchant_users
-    $sql = "SELECT DISTINCT nm.id, nm.business_name, nmu.staff_role FROM neighborhub_merchants nm JOIN neighborhub_merchant_users nmu ON nm.id = nmu.merchant_id WHERE nmu.user_id = ? AND nmu.merchant_id = ? AND nmu.status = 'active' ORDER BY nm.business_name ASC LIMIT 1";
+    $sql = "SELECT nm.id, nm.business_name, nmu.staff_role FROM neighborhub_merchants nm JOIN neighborhub_merchant_users nmu ON nm.id = nmu.merchant_id WHERE nmu.user_id = ? AND nmu.merchant_id = ? AND nmu.status = 'active' ORDER BY CASE nmu.staff_role WHEN 'owner' THEN 0 WHEN 'staff' THEN 1 WHEN 'delivery' THEN 2 ELSE 3 END LIMIT 1";
 
     $staffStmt = $db->prepare($sql);
 
@@ -1198,7 +1209,7 @@ function neighborhub_init_merchant(&$app)
 
   // Query staff relationship from neighborhub_merchant_users
   // Note: nm.status is 'online'/'offline', not 'active'. nmu.status is 'active'/'inactive'
-  $sql = "SELECT DISTINCT nm.id, nm.business_name, nmu.staff_role FROM neighborhub_merchants nm JOIN neighborhub_merchant_users nmu ON nm.id = nmu.merchant_id WHERE nmu.user_id = ? AND nmu.merchant_id = ? AND nmu.status = 'active' ORDER BY nm.business_name ASC LIMIT 1";
+  $sql = "SELECT nm.id, nm.business_name, nmu.staff_role FROM neighborhub_merchants nm JOIN neighborhub_merchant_users nmu ON nm.id = nmu.merchant_id WHERE nmu.user_id = ? AND nmu.merchant_id = ? AND nmu.status = 'active' ORDER BY CASE nmu.staff_role WHEN 'owner' THEN 0 WHEN 'staff' THEN 1 WHEN 'delivery' THEN 2 ELSE 3 END LIMIT 1";
 
   $staffStmt = $db->prepare($sql);
 
@@ -1289,6 +1300,7 @@ function neighborhub_init_courier_context(&$app)
       "SELECT 
                 o.id, o.order_number, o.customer_id, o.merchant_id, o.total_amount, o.sandbox_mode,
                 o.state, o.pickup_address, o.delivery_address, o.locked_at, o.updated_at,
+                o.meta, o.arrived_at,
                 m.business_name, m.latitude as merchant_lat, m.longitude as merchant_lng
             FROM neighborhub_orders o
             JOIN neighborhub_merchants m ON o.merchant_id = m.id
@@ -1617,6 +1629,10 @@ function neighborhub_install_db()
       ready_at DATETIME,
       picked_up_at DATETIME,
       delivered_at DATETIME,
+      delivery_method VARCHAR(30),
+      arrived_at DATETIME,
+      arrival_method VARCHAR(20),
+      arrival_candidate_at DATETIME,
       cancelled_at DATETIME,
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       type VARCHAR(50) DEFAULT 'default',

@@ -208,14 +208,149 @@ class NeighborhubPoller {
   }
 
   /**
-   * Update customer dashboard UI with fresh order data
+   * Update status badge color and text
    */
-  updateCustomerUI(orders) {
-    if (!orders || orders.length === 0) return;
+  updateStatusBadge(badge, state, arrivedAt) {
+    let colorClass = "grey";
+    let stateLabel = state;
+
+    switch (state) {
+      case "PENDING_CONFIRMATION":
+        colorClass = "blue";
+        stateLabel = "Pending Confirmation";
+        break;
+      case "SCHEDULED_PENDING":
+        colorClass = "blue";
+        stateLabel = "Scheduled Pending";
+        break;
+      case "CONFIRMED":
+        colorClass = "orange pulse";
+        stateLabel = "In Progress";
+        break;
+      case "READY_FOR_PICKUP":
+        colorClass = "green pulse";
+        stateLabel = "Ready for Pickup";
+        break;
+      case "IN_TRANSIT":
+        colorClass = arrivedAt ? "green pulse" : "purple";
+        stateLabel = arrivedAt ? "Courier Arrived" : "On the Way";
+        break;
+      case "DELIVERED":
+        colorClass = "teal";
+        stateLabel = "Delivered";
+        break;
+      case "CANCELLED":
+        colorClass = "disabled";
+        stateLabel = "Cancelled";
+        break;
+      case "FAILED":
+        colorClass = "red";
+        stateLabel = "Failed";
+        break;
+    }
+
+    // Update class
+    badge.className = `chip ${colorClass} white-text`;
+    badge.textContent = stateLabel;
+  }
+
+  /**
+   * Show a one-time toast when a courier reaches the delivery address
+   */
+  announceCourierArrival(order) {
+    if (order.state !== "IN_TRANSIT" || !order.arrived_at) return;
+
+    const key = `nh-courier-arrived-${order.id}-${order.arrived_at}`;
+    if (sessionStorage.getItem(key)) return;
+    sessionStorage.setItem(key, "1");
+
+    M.toast({
+      html: "Your courier has arrived!",
+      classes: "green",
+      displayLength: 10000,
+    });
+  }
+
+  /**
+   * Update status badge in modal with inline styles (used for order detail modals)
+   */
+  updateModalStatusBadge(badge, state) {
+    let bgColor = "#757575";
+    let stateLabel = state;
+
+    switch (state) {
+      case "PENDING":
+        bgColor = "#ff9800";
+        stateLabel = "Pending";
+        break;
+      case "PENDING_CONFIRMATION":
+        bgColor = "#ff9800";
+        stateLabel = "Pending Confirmation";
+        break;
+      case "SCHEDULED_PENDING":
+        bgColor = "#1e88e5";
+        stateLabel = "Scheduled Pending";
+        break;
+      case "CONFIRMED":
+        bgColor = "#1e88e5";
+        stateLabel = "Confirmed";
+        break;
+      case "PREPARING":
+        bgColor = "#ff6f00";
+        stateLabel = "Preparing";
+        break;
+      case "READY_FOR_PICKUP":
+        bgColor = "#4caf50";
+        stateLabel = "Ready for Pickup";
+        break;
+      case "IN_TRANSIT":
+        bgColor = "#9c27b0";
+        stateLabel = "On the Way";
+        break;
+      case "DELIVERED":
+        bgColor = "#009688";
+        stateLabel = "Delivered";
+        break;
+      case "CANCELLED":
+        bgColor = "#757575";
+        stateLabel = "Cancelled";
+        break;
+      case "FAILED":
+        bgColor = "#f44336";
+        stateLabel = "Failed";
+        break;
+    }
+
+    badge.style.backgroundColor = bgColor;
+    badge.textContent = stateLabel.replace(/_/g, " ");
+  }
+
+  /**
+   * Update guest dashboard UI with fresh order data from polling
+   * Refreshes guest order cards with latest status and details
+   * Also refreshes the modal if it's open and status has changed (to hide cancel button, etc.)
+   */
+  updateGuestUI(orders) {
+    window.NhLiveDelivery?.sync(orders);
+
+    if (!orders || orders.length === 0) {
+      // No guest orders - display empty state
+      const ordersList = document.getElementById("guest-orders-list");
+      if (ordersList) {
+        ordersList.innerHTML =
+          '<div class="col s12 center-align grey-text" style="padding: 3rem;">No orders yet</div>';
+        const paginationControls = document.getElementById(
+          "guest-pagination-controls",
+        );
+        if (paginationControls) paginationControls.style.display = "none";
+      }
+      return;
+    }
 
     orders.forEach((order) => {
       const orderId = order.id;
       const state = order.state;
+      this.announceCourierArrival(order);
 
       // Find order card/section in DOM
       const orderCard = document.querySelector(`[data-order-id="${orderId}"]`);
@@ -224,7 +359,87 @@ class NeighborhubPoller {
       // Update status badge
       const statusBadge = orderCard.querySelector("[data-status-badge]");
       if (statusBadge) {
-        this.updateStatusBadge(statusBadge, state);
+        this.updateStatusBadge(statusBadge, state, order.arrived_at);
+      }
+
+      // Update courier info if IN_TRANSIT
+      if (state === "IN_TRANSIT") {
+        this.updateCourierDisplay(orderCard, order);
+      }
+
+      // Update delivery info if DELIVERED
+      if (state === "DELIVERED") {
+        this.updateDeliveryComplete(orderCard, order);
+      }
+    });
+
+    // Update global guest order data with fresh polling data
+    // Note: guestAllOrders and guestFilteredOrders are initialized in public.dashboard.php
+    if (typeof window.guestAllOrders !== "undefined") {
+      // Update the global data array
+      window.guestAllOrders = orders;
+      window.guestFilteredOrders = [...orders];
+
+      // Reset pagination to page 1 when new data arrives
+      window.guestCurrentPage = 1;
+
+      // Re-render the guest orders display
+      if (typeof renderGuestOrders === "function") {
+        renderGuestOrders();
+      }
+
+      // Refresh the full modal if it's open and status has changed
+      const modal = document.getElementById("guest-order-detail-modal");
+      if (
+        modal &&
+        window.guestCurrentDetailOrderId
+      ) {
+        const matchingOrder = orders.find(
+          (o) => o.id == window.guestCurrentDetailOrderId,
+        );
+        if (matchingOrder && typeof displayGuestOrderDetail === "function") {
+          // Fetch full order details to refresh the modal with complete data
+          mb.ajax({
+            type: "POST",
+            url: "/?api=neighborhub&action=get_order",
+            data: JSON.stringify({
+              order_id: matchingOrder.id,
+              tracking_token: matchingOrder.tracking_token,
+            }),
+            contentType: "application/json",
+            dataType: "json",
+            success: function (response) {
+              if (response.success && response.order) {
+                displayGuestOrderDetail(response);
+              }
+            },
+          });
+        }
+      }
+    }
+  }
+
+  /**
+   * Update customer dashboard UI with fresh order data
+   */
+  updateCustomerUI(orders) {
+    window.NhLiveDelivery?.sync(orders);
+
+    if (!orders || orders.length === 0) return;
+
+    orders.forEach((order) => {
+      const orderId = order.id;
+      const state = order.state;
+      this.announceCourierArrival(order);
+
+      // Find order card/section in DOM
+      const orderCard = document.querySelector(`[data-order-id="${orderId}"]`);
+      if (!orderCard) return;
+
+      // Update status badge
+      const statusBadge = orderCard.querySelector("[data-status-badge]");
+      if (statusBadge) {
+        this.updateStatusBadge(statusBadge, state, order.arrived_at);
       }
 
       // Update courier info if IN_TRANSIT
@@ -241,7 +456,6 @@ class NeighborhubPoller {
       const modal = document.getElementById("order-detail-modal");
       if (
         modal &&
-        modal.style.display === "flex" &&
         window.currentDetailOrderId === orderId
       ) {
         // If order was pending and is no longer pending, or if any status change occurred, refresh the full modal
@@ -504,172 +718,6 @@ class NeighborhubPoller {
     });
   }
 
-  /**
-   * Update guest dashboard UI with fresh order data from polling
-   * Refreshes guest order cards with latest status and details
-   * Also refreshes the modal if it's open and status has changed (to hide cancel button, etc.)
-   */
-  updateGuestUI(orders) {
-    if (!orders || orders.length === 0) {
-      // No guest orders - display empty state
-      const ordersList = document.getElementById("guest-orders-list");
-      if (ordersList) {
-        ordersList.innerHTML =
-          '<div class="col s12 center-align grey-text" style="padding: 3rem;">No orders yet</div>';
-        const paginationControls = document.getElementById(
-          "guest-pagination-controls",
-        );
-        if (paginationControls) paginationControls.style.display = "none";
-      }
-      return;
-    }
-
-    // Update global guest order data with fresh polling data
-    // Note: guestAllOrders and guestFilteredOrders are initialized in public.dashboard.php
-    if (typeof window.guestAllOrders !== "undefined") {
-      // Update the global data array
-      window.guestAllOrders = orders;
-      window.guestFilteredOrders = [...orders];
-
-      // Reset pagination to page 1 when new data arrives
-      window.guestCurrentPage = 1;
-
-      // Re-render the guest orders display
-      if (typeof renderGuestOrders === "function") {
-        renderGuestOrders();
-      }
-
-      // Refresh the full modal if it's open and status has changed
-      const modal = document.getElementById("guest-order-detail-modal");
-      if (
-        modal &&
-        modal.style.display === "flex" &&
-        window.guestCurrentDetailOrderId
-      ) {
-        const matchingOrder = orders.find(
-          (o) => o.id == window.guestCurrentDetailOrderId,
-        );
-        if (matchingOrder && typeof displayGuestOrderDetail === "function") {
-          // Fetch full order details to refresh the modal with complete data
-          mb.ajax({
-            type: "GET",
-            url: "/?api=neighborhub",
-            data: {
-              action: "get_order",
-              order_id: matchingOrder.id,
-            },
-            dataType: "json",
-            success: function (response) {
-              if (response.success && response.order) {
-                displayGuestOrderDetail(response);
-              }
-            },
-          });
-        }
-      }
-    }
-  }
-
-  /**
-   * Update status badge color and text
-   */
-  updateStatusBadge(badge, state) {
-    let colorClass = "grey";
-    let stateLabel = state;
-
-    switch (state) {
-      case "PENDING_CONFIRMATION":
-        colorClass = "orange pulse";
-        stateLabel = "Pending Confirmation";
-        break;
-      case "SCHEDULED_PENDING":
-        colorClass = "blue";
-        stateLabel = "Scheduled Pending";
-        break;
-      case "CONFIRMED":
-        colorClass = "orange pulse";
-        stateLabel = "In Progress";
-        break;
-      case "READY_FOR_PICKUP":
-        colorClass = "green";
-        stateLabel = "Ready for Pickup";
-        break;
-      case "IN_TRANSIT":
-        colorClass = "purple";
-        stateLabel = "On the Way";
-        break;
-      case "DELIVERED":
-        colorClass = "teal";
-        stateLabel = "Delivered";
-        break;
-      case "CANCELLED":
-        colorClass = "grey";
-        stateLabel = "Cancelled";
-        break;
-      case "FAILED":
-        colorClass = "red";
-        stateLabel = "Failed";
-        break;
-    }
-
-    // Update class
-    badge.className = `chip ${colorClass} white-text`;
-    badge.textContent = stateLabel;
-  }
-
-  /**
-   * Update status badge in modal with inline styles (used for order detail modals)
-   */
-  updateModalStatusBadge(badge, state) {
-    let bgColor = "#757575";
-    let stateLabel = state;
-
-    switch (state) {
-      case "PENDING":
-        bgColor = "#ff9800";
-        stateLabel = "Pending";
-        break;
-      case "PENDING_CONFIRMATION":
-        bgColor = "#ff9800";
-        stateLabel = "Pending Confirmation";
-        break;
-      case "SCHEDULED_PENDING":
-        bgColor = "#1e88e5";
-        stateLabel = "Scheduled Pending";
-        break;
-      case "CONFIRMED":
-        bgColor = "#1e88e5";
-        stateLabel = "Confirmed";
-        break;
-      case "PREPARING":
-        bgColor = "#ff6f00";
-        stateLabel = "Preparing";
-        break;
-      case "READY_FOR_PICKUP":
-        bgColor = "#4caf50";
-        stateLabel = "Ready for Pickup";
-        break;
-      case "IN_TRANSIT":
-        bgColor = "#9c27b0";
-        stateLabel = "On the Way";
-        break;
-      case "DELIVERED":
-        bgColor = "#009688";
-        stateLabel = "Delivered";
-        break;
-      case "CANCELLED":
-        bgColor = "#757575";
-        stateLabel = "Cancelled";
-        break;
-      case "FAILED":
-        bgColor = "#f44336";
-        stateLabel = "Failed";
-        break;
-    }
-
-    badge.style.backgroundColor = bgColor;
-    badge.textContent = stateLabel.replace(/_/g, " ");
-  }
   updateCourierDisplay(orderCard, order) {
     const courierSection = orderCard.querySelector("[data-courier-info]");
     if (!courierSection) return;

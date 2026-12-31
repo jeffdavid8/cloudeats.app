@@ -79,6 +79,12 @@ function initTestDatabase() {
         $dbUser = getenv('DB_USER') ?? 'cloudeats_user';
         $dbPass = getenv('DB_PASS') ?? 'peir_WWoops5692ls';
         $dbPort = getenv('DB_PORT') ?? 3306;
+
+        // Tests write and delete rows, so never let them touch a live database.
+        if (!preg_match('/[-_]test$/', (string)$dbName)) {
+            echo "Refusing to run tests against '$dbName': set DB_NAME to a *-test database in .env.test\n";
+            return null;
+        }
         
         // Host determination:
         // - If running in Docker: use db_mediabrain

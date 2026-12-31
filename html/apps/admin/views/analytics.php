@@ -1,9 +1,6 @@
 <?php
 // Analytics Dashboard View
-$isAdmin = isset($_SESSION['user']) && AuthManager::userIsAdmin($_SESSION['user']);
-if (!$isAdmin) {
-    AuthManager::requireAdmin();
-}
+AuthManager::requireAdmin();
 
 use MediaBrain\Services\AnalyticsService;
 

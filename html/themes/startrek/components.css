@@ -474,7 +474,6 @@ input.valid:not([type]), input.valid:not([type]):focus, input.valid[type="text"]
 
 /* Enhanced Chips */
 .chip {
-    background: linear-gradient(45deg, var(--lcars-orange) 0%, var(--lcars-red) 100%);
     color: var(--space-black);
     border-radius: 20px;
     font-family: 'Orbitron', monospace;
@@ -483,6 +482,14 @@ input.valid:not([type]), input.valid:not([type]):focus, input.valid[type="text"]
     letter-spacing: 1px;
     transition: all var(--transition-speed) ease;
     box-shadow: var(--glow-intensity) var(--lcars-orange);
+}
+
+.chip.orange {
+    background: linear-gradient(45deg, var(--lcars-orange) 0%, var(--lcars-red) 100%);
+}
+
+.nightMode .chip.disabled {
+    background: linear-gradient(45deg, #111 0%, #222 100%);
 }
 
 .chip:hover {

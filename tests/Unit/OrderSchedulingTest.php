@@ -10,17 +10,74 @@ use PHPUnit\Framework\TestCase;
 
 class OrderSchedulingTest extends TestCase
 {
-    private $testMerchantId = 1;
-    private $testCustomerId = 1;
-    private $testOrderId;
+    private static $testMerchantId;
+    private static $testCustomerId;
+    private static $testProductIds = [];
+    private static $testOrderId;
+    private static $lastNotificationId;
 
-    protected function setUp(): void
+    public static function setUpBeforeClass(): void
     {
-        parent::setUp();
-        // Load model classes
         require_once __DIR__ . '/../../html/apps/neighborhub/includes/models/order.model.php';
         require_once __DIR__ . '/../../html/apps/neighborhub/includes/models/merchant.model.php';
         require_once __DIR__ . '/../../html/apps/neighborhub/includes/models/menu.model.php';
+        require_once __DIR__ . '/../../html/apps/neighborhub/includes/classes/VendorHoursChecker.class.php';
+
+        $db = App::getInstance()->db;
+        if (!$db || $db->query('SELECT DATABASE()')->fetchColumn() !== 'cloudeats-app-test') {
+            self::markTestSkipped('Requires the cloudeats-app-test database.');
+        }
+        if (!$db->query("SHOW COLUMNS FROM neighborhub_orders LIKE 'tracking_token'")->fetch()) {
+            self::markTestSkipped('The test database schema is out of date; run the neighborhub migrations on it.');
+        }
+
+        self::$lastNotificationId = (int)$db->query('SELECT COALESCE(MAX(id), 0) FROM neighborhub_notifications')->fetchColumn();
+        $db->prepare("INSERT INTO users (username, password, oauth_providers) VALUES (?, 'unused', '[]')")
+            ->execute([uniqid('scheduling-test-')]);
+        self::$testCustomerId = (int)$db->lastInsertId();
+        $db->prepare("INSERT INTO neighborhub_merchants (user_id, business_name, meta, status) VALUES (?, 'Scheduling Test', '{}', 'online')")
+            ->execute([self::$testCustomerId]);
+        self::$testMerchantId = (int)$db->lastInsertId();
+        self::$testProductIds = [];
+        foreach ([15.99, 8.50] as $price) {
+            $db->prepare("INSERT INTO neighborhub_products (merchant_id, name, price, meta) VALUES (?, 'Test item', ?, '{}')")
+                ->execute([self::$testMerchantId, $price]);
+            self::$testProductIds[] = (int)$db->lastInsertId();
+        }
+    }
+
+    public static function tearDownAfterClass(): void
+    {
+        if (!self::$testMerchantId) {
+            return;
+        }
+        $db = App::getInstance()->db;
+        $db->prepare('DELETE i FROM neighborhub_order_items i JOIN neighborhub_orders o ON o.id = i.order_id WHERE o.merchant_id = ?')
+            ->execute([self::$testMerchantId]);
+        foreach (['neighborhub_orders', 'neighborhub_products'] as $table) {
+            $db->prepare("DELETE FROM $table WHERE merchant_id = ?")->execute([self::$testMerchantId]);
+        }
+        $db->prepare('DELETE FROM neighborhub_merchants WHERE id = ?')->execute([self::$testMerchantId]);
+        $db->prepare('DELETE FROM users WHERE id = ?')->execute([self::$testCustomerId]);
+        $db->prepare('DELETE FROM neighborhub_notifications WHERE id > ?')->execute([self::$lastNotificationId]);
+        self::$testMerchantId = self::$testOrderId = null;
+    }
+
+    /** Stand-in for Stripe's transport so no test ever calls the real API. */
+    private function fakeStripe(): object
+    {
+        $client = new class implements \Stripe\HttpClient\ClientInterface {
+            public array $requests = [];
+
+            public function request($method, $absUrl, $headers, $params, $hasFile, $apiMode = 'v1', $maxNetworkRetries = null)
+            {
+                $this->requests[] = $method . ' ' . parse_url($absUrl, PHP_URL_PATH);
+                return ['{"id":"pi_test456","object":"payment_intent","status":"requires_capture"}', 200, []];
+            }
+        };
+        \Stripe\ApiRequestor::setHttpClient($client);
+        putenv('STRIPE_SECRET_KEY=sk_test_fake');
+        return $client;
     }
 
     /**
@@ -30,13 +87,14 @@ class OrderSchedulingTest extends TestCase
     {
         // Mock data
         $itemsArray = [
-            ['product_id' => 1, 'quantity' => 2, 'price_at_order' => 15.99],
-            ['product_id' => 2, 'quantity' => 1, 'price_at_order' => 8.50],
+            ['product_id' => self::$testProductIds[0], 'quantity' => 2, 'price_at_order' => 15.99],
+            ['product_id' => self::$testProductIds[1], 'quantity' => 1, 'price_at_order' => 8.50],
         ];
 
         $orderId = Order::createScheduled(
-            customerId: $this->testCustomerId,
-            merchantId: $this->testMerchantId,
+            customerId: self::$testCustomerId,
+            trackingToken: uniqid('test-'),
+            merchantId: self::$testMerchantId,
             itemsArray: $itemsArray,
             subtotal: 40.48,
             processingFee: 1.50,
@@ -66,7 +124,7 @@ class OrderSchedulingTest extends TestCase
         $this->assertEquals('merchant_offline', $order['scheduled_reason']);
         $this->assertNotNull($order['scheduled_for']);
 
-        $this->testOrderId = $orderId;
+        self::$testOrderId = $orderId;
     }
 
     /**
@@ -89,14 +147,14 @@ class OrderSchedulingTest extends TestCase
         
         $orderNum = 'TEST-' . uniqid();
         $stmt->execute([
-            $orderNum, $this->testCustomerId, $this->testMerchantId, 50.00, 40.00,
+            $orderNum, self::$testCustomerId, self::$testMerchantId, 50.00, 40.00,
             2.50, 5.00, 1.50, 1.60, 1, 4.99, '123 Main', '456 Oak',
             'SCHEDULED_PENDING', 'pi_test', $pastTime, 'active', 'merchant_offline',
             json_encode([])
         ]);
 
         // Query ready orders
-        $ready = Order::getReadyToConfirm($this->testMerchantId);
+        $ready = Order::getReadyToConfirm(self::$testMerchantId);
         
         $this->assertIsArray($ready);
         $this->assertGreaterThan(0, count($ready));
@@ -120,11 +178,11 @@ class OrderSchedulingTest extends TestCase
      */
     public function testCanPromoteScheduledOrder()
     {
-        if (!$this->testOrderId) {
+        if (!self::$testOrderId) {
             $this->markTestSkipped('No test order ID available');
         }
 
-        $result = Order::canPromoteScheduledOrder($this->testOrderId);
+        $result = Order::canPromoteScheduledOrder(self::$testOrderId);
         
         $this->assertIsArray($result);
         $this->assertArrayHasKey('can_promote', $result);
@@ -141,26 +199,26 @@ class OrderSchedulingTest extends TestCase
      */
     public function testPromoteFromScheduledOrder()
     {
-        if (!$this->testOrderId) {
+        if (!self::$testOrderId) {
             $this->markTestSkipped('No test order ID available');
         }
 
         // Set merchant to online for testing
-        $merchant = Merchant::getMerchantById($this->testMerchantId);
+        $merchant = Merchant::getMerchantById(self::$testMerchantId);
         if ($merchant && $merchant->status !== 'online') {
             $db = App::getInstance()->db;
             $db->prepare("UPDATE neighborhub_merchants SET status = 'online' WHERE id = ?")
-                ->execute([$this->testMerchantId]);
+                ->execute([self::$testMerchantId]);
         }
 
-        $result = Order::promoteFromScheduled($this->testOrderId);
+        $result = Order::promoteFromScheduled(self::$testOrderId);
         
         $this->assertIsArray($result);
         $this->assertArrayHasKey('success', $result);
         
         if ($result['success']) {
             // Verify order state changed
-            $order = Order::getOrderById($this->testOrderId);
+            $order = Order::getOrderById(self::$testOrderId);
             $this->assertEquals('PENDING_CONFIRMATION', $order['state']);
             $this->assertEquals('confirmed', $order['scheduled_status']);
         }
@@ -172,10 +230,12 @@ class OrderSchedulingTest extends TestCase
     public function testCancelScheduledOrder()
     {
         // Create a new scheduled order to cancel
+        $stripe = $this->fakeStripe();
         $orderId = Order::createScheduled(
-            customerId: $this->testCustomerId,
-            merchantId: $this->testMerchantId,
-            itemsArray: [['product_id' => 1, 'quantity' => 1, 'price_at_order' => 15.99]],
+            customerId: self::$testCustomerId,
+            trackingToken: uniqid('test-'),
+            merchantId: self::$testMerchantId,
+            itemsArray: [['product_id' => self::$testProductIds[0], 'quantity' => 1, 'price_at_order' => 15.99]],
             subtotal: 15.99,
             processingFee: 1.50,
             platformFee: 0.64,
@@ -200,6 +260,7 @@ class OrderSchedulingTest extends TestCase
         $this->assertIsArray($result);
         $this->assertTrue($result['success']);
         $this->assertTrue($result['stripe_refund_required']);
+        $this->assertSame(['get /v1/payment_intents/pi_test456', 'post /v1/payment_intents/pi_test456/cancel'], $stripe->requests);
 
         // Verify state changed
         $order = Order::getOrderById($orderId);
@@ -213,11 +274,11 @@ class OrderSchedulingTest extends TestCase
      */
     public function testGetItemsWithCategoryStatus()
     {
-        if (!$this->testOrderId) {
+        if (!self::$testOrderId) {
             $this->markTestSkipped('No test order ID available');
         }
 
-        $items = Order::getItemsWithCategoryStatus($this->testOrderId);
+        $items = Order::getItemsWithCategoryStatus(self::$testOrderId);
         
         $this->assertIsArray($items);
         
@@ -225,7 +286,7 @@ class OrderSchedulingTest extends TestCase
             $this->assertArrayHasKey('product_id', $item);
             $this->assertArrayHasKey('product_name', $item);
             $this->assertArrayHasKey('category_status', $item);
-            $this->assertIn($item['category_status'], ['active', 'inactive']);
+            $this->assertContains($item['category_status'], ['active', 'inactive']);
         }
     }
 
@@ -234,8 +295,7 @@ class OrderSchedulingTest extends TestCase
      */
     public function testMerchantCanScheduleOrders()
     {
-        $merchant = Merchant::getMerchantById($this->testMerchantId);
-        $this->assertNotNull($merchant);
+        $merchant = Merchant::getMerchantById(self::$testMerchantId);
 
         $result = Merchant::canScheduleOrders($merchant);
         
@@ -255,9 +315,10 @@ class OrderSchedulingTest extends TestCase
     public function testScheduledOrderASAP()
     {
         $orderId = Order::createScheduled(
-            customerId: $this->testCustomerId,
-            merchantId: $this->testMerchantId,
-            itemsArray: [['product_id' => 1, 'quantity' => 1, 'price_at_order' => 15.99]],
+            customerId: self::$testCustomerId,
+            trackingToken: uniqid('test-'),
+            merchantId: self::$testMerchantId,
+            itemsArray: [['product_id' => self::$testProductIds[0], 'quantity' => 1, 'price_at_order' => 15.99]],
             subtotal: 15.99,
             processingFee: 1.50,
             platformFee: 0.64,
@@ -288,9 +349,10 @@ class OrderSchedulingTest extends TestCase
         $scheduledTime = new DateTime('+3 days 2:30 PM');
         
         $orderId = Order::createScheduled(
-            customerId: $this->testCustomerId,
-            merchantId: $this->testMerchantId,
-            itemsArray: [['product_id' => 1, 'quantity' => 1, 'price_at_order' => 15.99]],
+            customerId: self::$testCustomerId,
+            trackingToken: uniqid('test-'),
+            merchantId: self::$testMerchantId,
+            itemsArray: [['product_id' => self::$testProductIds[0], 'quantity' => 1, 'price_at_order' => 15.99]],
             subtotal: 15.99,
             processingFee: 1.50,
             platformFee: 0.64,
@@ -336,9 +398,10 @@ class OrderSchedulingTest extends TestCase
     {
         // Create a normal (non-scheduled) order first
         $orderId = Order::create(
-            customerId: $this->testCustomerId,
-            merchantId: $this->testMerchantId,
-            itemsArray: [['product_id' => 1, 'quantity' => 1, 'price_at_order' => 15.99]],
+            customerId: self::$testCustomerId,
+            trackingToken: uniqid('test-'),
+            merchantId: self::$testMerchantId,
+            itemsArray: [['product_id' => self::$testProductIds[0], 'quantity' => 1, 'price_at_order' => 15.99]],
             subtotal: 15.99,
             processingFee: 1.50,
             platformFee: 0.64,

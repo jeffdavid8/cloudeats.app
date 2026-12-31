@@ -787,7 +787,8 @@ $merchant = $this->get('merchant');
                 url: '/?api=neighborhub&action=mark_all_notifications_read',
                 type: 'POST',
                 data: JSON.stringify({
-                    user_type: 'merchant'
+                    user_type: 'merchant',
+                    merchant_id: this.merchantId
                 }),
                 success: (response) => {
                     if (response.success) {
@@ -871,7 +872,8 @@ $merchant = $this->get('merchant');
                 url: '/?api=neighborhub&action=delete_all_dismissed_notifications',
                 type: 'POST',
                 data: JSON.stringify({
-                    user_type: 'merchant'
+                    user_type: 'merchant',
+                    merchant_id: this.merchantId
                 }),
                 success: (response) => {
                     if (response.success) {

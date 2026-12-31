@@ -237,6 +237,41 @@ class Order
     }
 
     /**
+     * Every relationship the requester has to an order: admin, customer, token, merchant, courier.
+     * An empty result means they may not see or change it.
+     */
+    public static function getViewerRoles(array $order, int $userId, bool $isAdmin = false, $trackingToken = null): array
+    {
+        $roles = [];
+        if ($userId > 0 && $isAdmin) {
+            $roles[] = 'admin';
+        }
+        if (is_string($trackingToken) && !empty($order['tracking_token'])
+            && hash_equals($order['tracking_token'], $trackingToken)) {
+            $roles[] = 'token';
+        }
+        if ($userId <= 0) {
+            return $roles;
+        }
+
+        $stmt = App::getInstance()->db->prepare(
+            "SELECT
+                EXISTS(SELECT 1 FROM neighborhub_customers WHERE id = ? AND user_id = ?) AS customer,
+                EXISTS(SELECT 1 FROM neighborhub_merchant_users
+                       WHERE merchant_id = ? AND user_id = ? AND status = 'active') AS merchant,
+                EXISTS(SELECT 1 FROM neighborhub_couriers WHERE id = ? AND user_id = ?) AS courier"
+        );
+        $stmt->execute([
+            $order['customer_id'], $userId,
+            $order['merchant_id'], $userId,
+            // A courier's access ends with the delivery
+            ($order['state'] ?? '') === 'IN_TRANSIT' ? $order['courier_id'] : null, $userId,
+        ]);
+
+        return array_merge($roles, array_keys(array_filter($stmt->fetch(PDO::FETCH_ASSOC))));
+    }
+
+    /**
      * Accept delivery job with atomic race condition prevention
      * 
      * @param int $orderId
@@ -290,6 +325,9 @@ class Order
                     locked_by_courier_id = ?, 
                     courier_id = ?,
                     locked_at = NOW(),
+                    arrived_at = NULL,
+                    arrival_method = NULL,
+                    arrival_candidate_at = NULL,
                     updated_at = NOW() 
                 WHERE id = ?"
             );
@@ -465,9 +503,10 @@ class Order
      * Mark order as delivered
      * 
      * @param int $orderId
+     * @param string $deliveryMethod
      * @return bool True on success, false on failure
      */
-    public static function completeDelivery($orderId)
+    public static function completeDelivery($orderId, $deliveryMethod)
     {
         try {
             $db = App::getInstance()->db;
@@ -475,11 +514,12 @@ class Order
             $stmt = $db->prepare(
                 "UPDATE neighborhub_orders 
                 SET state = 'DELIVERED', 
+                    delivery_method = ?,
                     delivered_at = NOW(),
                     updated_at = NOW() 
                 WHERE id = ? AND state = 'IN_TRANSIT'"
             );
-            $stmt->execute([$orderId]);
+            $stmt->execute([$deliveryMethod, $orderId]);
 
             if ($stmt->rowCount() > 0) {
                 return true;
@@ -491,6 +531,124 @@ class Order
             error_log("Failed to complete delivery: " . $e->getMessage());
             return false;
         }
+    }
+
+    const ARRIVAL_RADIUS_METERS = 75;
+    const ARRIVAL_MAX_ACCURACY_METERS = 50;
+    const ARRIVAL_CONFIRM_SECONDS = 5;
+    const ARRIVAL_CANDIDATE_EXPIRY_SECONDS = 120;
+
+    /**
+     * Evaluate a GPS reading against the courier's active deliveries.
+     * Arrival requires two qualifying readings so a single GPS jump cannot trigger it.
+     *
+     * @return int[] Order IDs newly marked as arrived
+     */
+    public static function detectCourierArrival($courierId, $latitude, $longitude, $accuracy)
+    {
+        $db = App::getInstance()->db;
+        $stmt = $db->prepare(
+            "SELECT id, meta, TIMESTAMPDIFF(SECOND, arrival_candidate_at, NOW()) AS candidate_age
+             FROM neighborhub_orders
+             WHERE courier_id = ? AND state = 'IN_TRANSIT' AND delivery_requested = 1 AND arrived_at IS NULL"
+        );
+        $stmt->execute([$courierId]);
+
+        $arrived = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $order) {
+            $destination = json_decode($order['meta'] ?? '', true)['delivery_location'] ?? [];
+            $isNear = $accuracy > 0 && $accuracy <= self::ARRIVAL_MAX_ACCURACY_METERS
+                && is_numeric($destination['lat'] ?? null) && is_numeric($destination['lon'] ?? null)
+                && self::distanceInMeters($latitude, $longitude, $destination['lat'], $destination['lon'])
+                    <= self::ARRIVAL_RADIUS_METERS;
+            $age = $order['candidate_age'];
+
+            if ($isNear && $age !== null && $age <= self::ARRIVAL_CANDIDATE_EXPIRY_SECONDS) {
+                if ($age >= self::ARRIVAL_CONFIRM_SECONDS && self::markArrived($order['id'], $courierId, 'gps')) {
+                    $arrived[] = (int) $order['id'];
+                }
+                continue;
+            }
+
+            $candidate = $isNear ? 'NOW()' : 'NULL';
+            $db->prepare(
+                "UPDATE neighborhub_orders
+                 SET arrival_candidate_at = {$candidate}, updated_at = updated_at
+                 WHERE id = ?"
+            )->execute([$order['id']]);
+        }
+
+        return $arrived;
+    }
+
+    /**
+     * Record the courier's arrival once.
+     *
+     * @return bool True only when this call recorded the arrival
+     */
+    public static function markArrived($orderId, $courierId, $method)
+    {
+        $db = App::getInstance()->db;
+        $stmt = $db->prepare(
+            "UPDATE neighborhub_orders
+             SET arrived_at = NOW(), arrival_method = ?, arrival_candidate_at = NULL, updated_at = NOW()
+             WHERE id = ? AND courier_id = ? AND state = 'IN_TRANSIT' AND delivery_requested = 1
+               AND arrived_at IS NULL"
+        );
+        $stmt->execute([$method, $orderId, $courierId]);
+        return $stmt->rowCount() === 1;
+    }
+
+    /**
+     * Data needed to show a customer their courier. Callers must authorize the viewer.
+     * The courier position is null unless it was reported during this delivery.
+     *
+     * @return array|null Null when the order does not exist
+     */
+    public static function getCourierTracking($orderId)
+    {
+        $stmt = App::getInstance()->db->prepare(
+            "SELECT o.state, o.tracking_token, o.arrived_at, o.meta, c.user_id AS customer_user_id,
+                    r.latitude, r.longitude,
+                    TIMESTAMPDIFF(SECOND, r.last_location_update, NOW()) AS age_seconds,
+                    r.last_location_update >= o.locked_at AS is_current
+             FROM neighborhub_orders o
+             LEFT JOIN neighborhub_customers c ON c.id = o.customer_id
+             LEFT JOIN neighborhub_couriers r ON r.id = o.courier_id
+             WHERE o.id = ?"
+        );
+        $stmt->execute([$orderId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$row) {
+            return null;
+        }
+
+        $destination = json_decode($row['meta'] ?? '', true)['delivery_location'] ?? [];
+        $hasPosition = $row['is_current'] && $row['latitude'] !== null && $row['longitude'] !== null;
+
+        return [
+            'state' => $row['state'],
+            'tracking_token' => $row['tracking_token'],
+            'customer_user_id' => (int) $row['customer_user_id'],
+            'arrived_at' => $row['arrived_at'],
+            'destination' => is_numeric($destination['lat'] ?? null) && is_numeric($destination['lon'] ?? null)
+                ? ['lat' => (float) $destination['lat'], 'lng' => (float) $destination['lon']]
+                : null,
+            'courier' => $hasPosition ? [
+                'lat' => (float) $row['latitude'],
+                'lng' => (float) $row['longitude'],
+                'age_seconds' => max(0, (int) $row['age_seconds']),
+            ] : null,
+        ];
+    }
+
+    private static function distanceInMeters($lat1, $lng1, $lat2, $lng2)
+    {
+        $latDelta = deg2rad($lat2 - $lat1);
+        $lngDelta = deg2rad($lng2 - $lng1);
+        $a = sin($latDelta / 2) ** 2
+            + cos(deg2rad($lat1)) * cos(deg2rad($lat2)) * sin($lngDelta / 2) ** 2;
+        return 6371000 * 2 * atan2(sqrt($a), sqrt(1 - $a));
     }
 
     /**
@@ -558,6 +716,7 @@ class Order
                         o.order_phone,
                         o.pickup_address,
                         o.delivery_address,
+                        o.arrived_at,
                         o.created_at,
                         o.updated_at
                     FROM neighborhub_orders o
@@ -585,6 +744,7 @@ class Order
                         o.order_phone,
                         o.pickup_address,
                         o.delivery_address,
+                        o.arrived_at,
                         o.created_at,
                         o.updated_at
                     FROM neighborhub_orders o
@@ -874,12 +1034,13 @@ class Order
     /**
      * Upload and attach status/verification images to an order
      * (e.g., bagged confirmation, delivery proof, receipt scans, age verification)
-     * * @param int $orderId
+     * @param int $orderId
      * @param int $merchantId Used to keep file trees grouped under the merchant's folder layout
      * @param array $filesPayload Typically $_FILES['order_verification']
+     * @param string $imageType
      * @return array List of successfully uploaded GCS URLs
      */
-    public static function uploadOrderImages($orderId, $merchantId, $filesPayload)
+    public static function uploadOrderImages($orderId, $merchantId, $filesPayload, $imageType = 'default')
     {
         if (empty($orderId) || empty($merchantId) || empty($filesPayload['name'])) {
             error_log("Order::uploadOrderImages Error: Missing parameters");
@@ -890,12 +1051,12 @@ class Order
         $app->includeClass('assetmanager');
 
         // Pass context to AssetManager: parent_type='order', parent_id=$orderId, merchant_id=$merchantId
-        return AssetManager::uploadMultipleImages('order', $orderId, $merchantId, $filesPayload);
+        return AssetManager::uploadMultipleImages('order', $orderId, $merchantId, $filesPayload, $imageType);
     }
 
     /**
      * Delete a verification/status image belonging to an order record
-     * * @param int $orderId
+     * @param int $orderId
      * @param int $merchantId
      * @param int $imageId The target entry key from neighborhub_images
      * @return bool True on success, false on failure

@@ -862,13 +862,19 @@ if (!$this->user->is_admin) {
         <div class="row">
           <div class="nh-form-group input-field col s12">
             <i class="fab fa-stripe prefix"></i>
-            <label for="stripe_api_key">Stripe API Key</label>
+            <label for="stripe-api-key">Stripe API Key</label>
             <input
-              type="text"
+              type="password"
               id="stripe-api-key"
               name="stripe_api_key"
-              placeholder="sk_test_"
-              value="<?php echo htmlspecialchars($merchant->stripe_api_key); ?>" />
+              autocomplete="new-password"
+              placeholder="<?= empty($merchant->stripe_api_key) ? 'sk_test_' : 'A key is saved. Leave blank to keep it.' ?>" />
+            <?php if (!empty($merchant->stripe_api_key)): ?>
+              <label>
+                <input type="checkbox" class="filled-in" id="remove-stripe-api-key" />
+                <span>Remove the saved key</span>
+              </label>
+            <?php endif; ?>
           </div>
         </div>
       </div>
@@ -1311,6 +1317,9 @@ if (!$this->user->is_admin) {
           submissionPayload.append('phone', phone);
           submissionPayload.append('owner_user_id', userId);
           submissionPayload.append('stripe_api_key', stripeApiKey);
+          if (document.getElementById('remove-stripe-api-key')?.checked) {
+            submissionPayload.append('remove_stripe_api_key', '1');
+          }
           submissionPayload.append('stripe_percent_fee', stripePercentFee);
           submissionPayload.append('stripe_flat_fee', stripeFlatFee);
           submissionPayload.append('website', website);

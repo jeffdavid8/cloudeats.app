@@ -199,6 +199,13 @@ class Courier
                 return true;
             }
 
+            // MySQL reports no changed rows when the same position repeats within a second
+            $exists = $db->prepare("SELECT 1 FROM neighborhub_couriers WHERE id = ?");
+            $exists->execute([$courierId]);
+            if ($exists->fetchColumn()) {
+                return true;
+            }
+
             error_log("Location update failed for courier: " . $courierId);
             return false;
         } catch (Exception $e) {

@@ -26,6 +26,13 @@
   --card-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
   --border-radius: 8px;
   --transition-speed: 0.3s;
+
+  --lcars-red: #ff0000;
+  --lcars-orange: #ff6600;
+  --lcars-gold: #ff9900;
+  --glow-intensity: 0.4;
+  --panel-dark: #111;
+
 }
 
 :root {

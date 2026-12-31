@@ -34,6 +34,11 @@ class Merchant
     {
         return ['status' => 'closed', 'label' => 'Temporarily paused', 'urgency' => '', 'message' => 'Temporarily paused by vendor'];
     }
+
+    public static function canScheduleOrders($merchant): array
+    {
+        return ['allowed' => false, 'message' => ''];
+    }
 }
 
 function config($key)

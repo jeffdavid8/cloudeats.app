@@ -426,6 +426,7 @@ final class HolodeckIsolationConfigTest extends TestCase
             'html/apps/neighborhub/includes/models/order.model.php',
             'html/apps/neighborhub/includes/models/courier.model.php',
             'html/apps/neighborhub/includes/models/customer.model.php',
+            'html/apps/neighborhub/includes/models/notification.model.php',
             'html/apps/neighborhub/actions/order/create.order.action.php',
             'html/apps/neighborhub/views/components/cards/pending_order_card.php',
             'html/apps/neighborhub/views/components/cards/confirmed_order_card.php',

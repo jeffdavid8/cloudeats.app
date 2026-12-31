@@ -59,6 +59,7 @@ if (!in_array($action, array(
   'cancel_order',
   'reorder_items',
   'get_guest_orders',
+  'get_courier_location',
   'get_product_builder_view',
   'get_merchant_storefront',
   'get_merchant_operational_status',
@@ -199,9 +200,7 @@ try {
       }
 
       $order = Order::getOrderById($orderId);
-      if (!$order) {
-        send_json_response(['success' => false, 'error' => 'Order not found'], 404);
-      }
+      neighborhub_require_order_role($order, ['admin', 'merchant']);
 
       // Optionally include merchant context if available
       $merchant = null;
@@ -337,8 +336,16 @@ try {
       handle_accept_delivery($request);
       break;
 
+    case 'mark_arrived':
+      handle_mark_arrived($request);
+      break;
+
     case 'update_location':
       handle_update_location($request);
+      break;
+
+    case 'get_courier_location':
+      handle_get_courier_location($request);
       break;
 
     case 'get_admin_live_tracking_metrics':
@@ -347,6 +354,9 @@ try {
 
     case 'complete_delivery':
       handle_complete_delivery($request);
+      break;
+    case 'upload_delivery_proof':
+      handle_upload_delivery_proof($request);
       break;
 
     case 'get_merchants':
@@ -502,11 +512,11 @@ try {
 
         if (!$isPlatformAdmin) {
           $roleStmt = $db->prepare(
-            "SELECT staff_role FROM neighborhub_merchant_users
-             WHERE merchant_id = ? AND user_id = ? AND status = 'active' LIMIT 1"
+            "SELECT 1 FROM neighborhub_merchant_users
+             WHERE merchant_id = ? AND user_id = ? AND status = 'active' AND staff_role = 'owner' LIMIT 1"
           );
           $roleStmt->execute([$merchant_id, (int)$app->user->id]);
-          if ($roleStmt->fetchColumn() !== 'owner') {
+          if (!$roleStmt->fetchColumn()) {
             send_json_response(['success' => false, 'message' => 'Only merchant owners or platform admins can change sandbox mode.'], 403);
           }
         }
@@ -545,7 +555,7 @@ try {
       authenticate_user($request);
 
       $merchant_id = intval($request['merchant_id'] ?? 0);
-      ensure_merchant_access($request['user_id'], $merchant_id, ['owner']);
+      ensure_merchant_access((int)$_SESSION['user']['id'], $merchant_id, ['owner']);
 
       $staff_action = $request['staff_action'] ?? '';
       $db = App::getInstance('neighborhub')->db;
@@ -556,6 +566,9 @@ try {
 
         if (empty($target_email)) {
           send_json_response(['success' => false, 'message' => 'Please provide a valid email address.'], 400);
+        }
+        if (!in_array($staff_role, ['owner', 'staff', 'delivery', 'screen'], true)) {
+          send_json_response(['success' => false, 'message' => 'Invalid staff role.'], 400);
         }
 
         // 🔍 Lookup user ID from the main users table by their email address
@@ -574,10 +587,10 @@ try {
         $target_user_id = intval($target_user['id']);
 
         // Check if relationship already exists
-        $stmt = $db->prepare("SELECT id FROM neighborhub_merchant_users WHERE merchant_id = ? AND user_id = ? LIMIT 1");
-        $stmt->execute([$merchant_id, $target_user_id]);
+        $stmt = $db->prepare("SELECT id FROM neighborhub_merchant_users WHERE merchant_id = ? AND user_id = ? AND staff_role = ? LIMIT 1");
+        $stmt->execute([$merchant_id, $target_user_id, $staff_role]);
         if ($stmt->fetch()) {
-          send_json_response(['success' => false, 'message' => 'This user is already linked to this merchant.'], 400);
+          send_json_response(['success' => false, 'message' => 'This user is already linked to this merchant with that role.'], 400);
         }
 
         // Insert new relation record
@@ -585,21 +598,36 @@ try {
           "INSERT INTO neighborhub_merchant_users (merchant_id, user_id, staff_role, status, created_at, meta) 
              VALUES (?, ?, ?, 'active', NOW(), '{}')"
         );
-        $stmt->execute([$merchant_id, $target_user_id, $staff_role]);
+        try {
+          $stmt->execute([$merchant_id, $target_user_id, $staff_role]);
+        } catch (PDOException $e) {
+          if (($e->errorInfo[1] ?? null) === 1062) {
+            $existing = $db->prepare("SELECT id FROM neighborhub_merchant_users WHERE merchant_id = ? AND user_id = ? AND staff_role = ? LIMIT 1");
+            $existing->execute([$merchant_id, $target_user_id, $staff_role]);
+            if ($existing->fetch()) {
+              send_json_response(['success' => false, 'message' => 'This user is already linked to this merchant with that role.'], 409);
+            }
+          }
+          throw $e;
+        }
 
         send_json_response(['success' => true, 'message' => 'Staff member linked successfully.']);
       } elseif ($staff_action === 'remove') {
-        // "Remove" remains based on user ID since we click a specific user row on the table
-        $target_user_id = intval($request['target_user_id'] ?? 0);
+        $staff_relation_id = intval($request['staff_relation_id'] ?? 0);
 
-        if (!$target_user_id) {
-          send_json_response(['success' => false, 'message' => 'Missing target user identification.'], 400);
+        if (!$staff_relation_id) {
+          send_json_response(['success' => false, 'message' => 'Missing staff role identification.'], 400);
         }
 
-        $stmt = $db->prepare("DELETE FROM neighborhub_merchant_users WHERE merchant_id = ? AND user_id = ?");
-        $stmt->execute([$merchant_id, $target_user_id]);
+        $stmt = $db->prepare("DELETE FROM neighborhub_merchant_users WHERE merchant_id = ? AND id = ?");
+        $stmt->execute([$merchant_id, $staff_relation_id]);
+        if (!$stmt->rowCount()) {
+          send_json_response(['success' => false, 'message' => 'Staff role not found for this merchant.'], 404);
+        }
 
         send_json_response(['success' => true, 'message' => 'Staff member unlinked successfully.']);
+      } else {
+        send_json_response(['success' => false, 'message' => 'Invalid staff action.'], 400);
       }
       break;
 
@@ -1277,9 +1305,7 @@ try {
         }
 
         $order = Order::getOrderById($orderId);
-        if (!$order) {
-          send_json_response(['success' => false, 'error' => 'Order not found.'], 404);
-        }
+        neighborhub_require_order_role($order, ['admin', 'merchant']);
 
         if ($order['state'] !== 'SCHEDULED_PENDING') {
           send_json_response([
@@ -1341,9 +1367,7 @@ try {
         $reason = $request['reason'] ?? 'No reason provided';
 
         $order = Order::getOrderById($orderId);
-        if (!$order) {
-          send_json_response(['success' => false, 'error' => 'Order not found.'], 404);
-        }
+        neighborhub_require_order_role($order, ['admin', 'merchant', 'customer']);
 
         if ($order['state'] !== 'SCHEDULED_PENDING') {
           send_json_response([
@@ -1959,9 +1983,9 @@ try {
       $orderId = intval($request['order_id'] ?? 0);
       $order = Order::getOrderById($orderId);
 
-      if (!$order || ($order['customer_id'] != $_SESSION['customer_id'] && !($app->user->is_admin ?? false))) {
-        send_json_response(['success' => false, 'error' => 'Order not found or access denied.'], 403);
-      }
+      neighborhub_require_order_role($order, ['admin', 'customer', 'token'], $request['tracking_token'] ?? null);
+      // Lets the storefront prefill from ?reorder_from= without putting the token in the URL
+      $_SESSION['nh_reorder_grants'][$orderId] = true;
 
       // Return order items & merchant ID so the frontend cart JS can load them
       send_json_response([
@@ -1980,16 +2004,7 @@ try {
       
       try {
         $userType = $request['user_type'] ?? 'customer'; // 'merchant' or 'customer'
-        
-        // For merchant notifications, use merchant_id; for customer, use user_id
-        if ($userType === 'merchant') {
-          $recipientId = intval($request['merchant_id'] ?? 0);
-          if ($recipientId === 0) {
-            throw new Exception('merchant_id is required for merchant notifications');
-          }
-        } else {
-          $recipientId = $_SESSION['user']['id'] ?? 0;
-        }
+        $recipientId = neighborhub_notification_recipient($request, $userType);
         
         $status = $request['status'] ?? 'unread'; // 'unread', 'read', 'dismissed', 'all'
         $limit = intval($request['limit'] ?? 50);
@@ -2024,16 +2039,7 @@ try {
       
       try {
         $userType = $request['user_type'] ?? 'customer';
-        
-        // For merchant notifications, use merchant_id; for customer, use user_id
-        if ($userType === 'merchant') {
-          $recipientId = intval($request['merchant_id'] ?? 0);
-          if ($recipientId === 0) {
-            throw new Exception('merchant_id is required for merchant notifications');
-          }
-        } else {
-          $recipientId = $_SESSION['user']['id'] ?? 0;
-        }
+        $recipientId = neighborhub_notification_recipient($request, $userType);
         
         $count = Notification::getUnreadCount($recipientId, $userType);
         
@@ -2057,6 +2063,7 @@ try {
         if (!$notificationId) {
           send_json_response(['success' => false, 'error' => 'notification_id is required'], 400);
         }
+        neighborhub_require_notification($notificationId);
         
         $result = Notification::markAsRead($notificationId);
         
@@ -2076,10 +2083,10 @@ try {
       $app->includeModel('notification');
       
       try {
-        $userId = $_SESSION['user']['id'] ?? 0;
         $userType = $request['user_type'] ?? 'customer';
+        $recipientId = neighborhub_notification_recipient($request, $userType);
         
-        $result = Notification::markAllAsRead($userId, $userType);
+        $result = Notification::markAllAsRead($recipientId, $userType);
         
         send_json_response([
           'success' => $result,
@@ -2101,6 +2108,7 @@ try {
         if (!$notificationId) {
           send_json_response(['success' => false, 'error' => 'notification_id is required'], 400);
         }
+        neighborhub_require_notification($notificationId);
         
         $result = Notification::dismiss($notificationId);
         
@@ -2124,6 +2132,7 @@ try {
         if (!$notificationId) {
           send_json_response(['success' => false, 'error' => 'notification_id is required'], 400);
         }
+        neighborhub_require_notification($notificationId);
         
         $result = Notification::delete($notificationId);
         
@@ -2143,8 +2152,8 @@ try {
       $app->includeModel('notification');
       
       try {
-        $userId = $_SESSION['user']['id'];
-        $userType = get_var('view', 'customer') === 'merchant' ? 'merchant' : 'customer';
+        $userType = $request['user_type'] ?? (get_var('view', 'customer') === 'merchant' ? 'merchant' : 'customer');
+        $recipientId = neighborhub_notification_recipient($request, $userType);
         
         // Get all dismissed notifications for this user
         $db = $app->db;
@@ -2152,7 +2161,7 @@ try {
           "DELETE FROM neighborhub_notifications 
            WHERE recipient_id = ? AND recipient_type = ? AND status = 'dismissed'"
         );
-        $result = $stmt->execute([$userId, $userType]);
+        $result = $stmt->execute([$recipientId, $userType]);
         
         send_json_response([
           'success' => $result,
@@ -2957,8 +2966,10 @@ function validateMerchantStaff($userId, $merchantId)
   $db = App::getInstance()->db;
   try {
     $stmt = $db->prepare(
-      "SELECT id, staff_role FROM neighborhub_merchant_users 
-             WHERE user_id = ? AND merchant_id = ? AND status = 'active'"
+      "SELECT id, staff_role FROM neighborhub_merchant_users
+             WHERE user_id = ? AND merchant_id = ? AND status = 'active'
+             ORDER BY CASE staff_role WHEN 'owner' THEN 0 WHEN 'staff' THEN 1 WHEN 'delivery' THEN 2 ELSE 3 END
+             LIMIT 1"
     );
     $stmt->execute([$userId, $merchantId]);
     $result = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -2974,6 +2985,69 @@ function validateMerchantStaff($userId, $merchantId)
   }
 }
 
+
+/** Merchant notifications belong to the business; all others to the signed-in user. */
+function neighborhub_can_access_notifications($userType, int $recipientId): bool
+{
+  $userId = (int) ($_SESSION['user']['id'] ?? 0);
+  if ($userId <= 0 || $recipientId <= 0) {
+    return false;
+  }
+  if (!empty(App::getInstance('neighborhub')->user->is_admin)) {
+    return true;
+  }
+  return $userType === 'merchant'
+    ? (bool) validateMerchantStaff($userId, $recipientId)
+    : $recipientId === $userId;
+}
+
+function neighborhub_notification_recipient($request, $userType): int
+{
+  if ($userType !== 'merchant') {
+    return (int) ($_SESSION['user']['id'] ?? 0);
+  }
+  $merchantId = intval($request['merchant_id'] ?? 0);
+  if (!neighborhub_can_access_notifications($userType, $merchantId)) {
+    send_json_response(['success' => false, 'error' => 'You do not have access to these notifications'], 403);
+  }
+  return $merchantId;
+}
+
+function neighborhub_require_notification(int $notificationId): void
+{
+  $notification = Notification::getById($notificationId);
+  if (!$notification || !neighborhub_can_access_notifications(
+    $notification['recipient_type'],
+    (int) $notification['recipient_id']
+  )) {
+    send_json_response(['success' => false, 'error' => 'You do not have access to this notification'], 403);
+  }
+}
+
+function neighborhub_order_roles($order, $trackingToken = null): array
+{
+  if (!$order) {
+    return [];
+  }
+  $app = App::getInstance('neighborhub');
+  return Order::getViewerRoles(
+    $order,
+    (int) ($_SESSION['user']['id'] ?? 0),
+    !empty($app->user->is_admin),
+    $trackingToken
+  );
+}
+
+/** Stops the request unless the viewer holds one of the allowed roles. */
+function neighborhub_require_order_role($order, array $allowed, $trackingToken = null): array
+{
+  $roles = neighborhub_order_roles($order, $trackingToken);
+  // Same response for a missing order, so IDs cannot be probed
+  if (!array_intersect($roles, $allowed)) {
+    send_json_response(['success' => false, 'error' => 'You do not have access to this order'], 403);
+  }
+  return $roles;
+}
 
 function handle_get_order($request)
 {
@@ -2991,21 +3065,29 @@ function handle_get_order($request)
   $app->includeModel('order');
   $app->includeModel('merchant');
   $order = Order::getOrderById($orderId);
-
-  if (!$order) {
-    http_response_code(404);
-    exit(json_encode(array(
-      'success' => false,
-      'error' => 'Order not found'
-    )));
-  }
+  neighborhub_require_order_role($order, ['admin', 'customer', 'token', 'merchant', 'courier'], $request['tracking_token'] ?? null);
 
   $merchant = Merchant::getMerchantById($order['merchant_id']);
+  unset($order['tracking_token'], $order['stripe_payment_intent_id']);
   http_response_code(200);
   exit(json_encode(array(
     'success' => true,
     'order' => $order,
-    'merchant' => $merchant
+    // The full merchant record holds private settings, including payment keys
+    'merchant' => $merchant ? [
+      'id' => $merchant->id ?? null,
+      'business_name' => $merchant->business_name ?? '',
+      'phone' => $merchant->phone ?? '',
+      'address' => $merchant->address ?? '',
+      'city' => $merchant->city ?? '',
+      'state' => $merchant->state ?? '',
+      'zip_code' => $merchant->zip_code ?? '',
+      'store_hours' => $merchant->store_hours ?? [],
+      // From the coordinate columns: the POINT column is binary and cannot be JSON encoded
+      'location' => isset($merchant->latitude, $merchant->longitude)
+        ? ['latitude' => (float) $merchant->latitude, 'longitude' => (float) $merchant->longitude]
+        : null,
+    ] : null
   )));
 }
 
@@ -3876,6 +3958,12 @@ function handle_get_available_jobs($request)
   $app = App::getInstance();
   $app->includeModel('order');
 
+  $courierStmt = $app->db->prepare("SELECT id FROM neighborhub_couriers WHERE user_id = ?");
+  $courierStmt->execute([(int) $_SESSION['user']['id']]);
+  if (!$courierStmt->fetchColumn() && empty($app->user->is_admin)) {
+    send_json_response(['success' => false, 'error' => 'You are not registered as a courier'], 403);
+  }
+
   $limit = isset($request['limit']) ? intval($request['limit']) : 50;
   $offset = isset($request['offset']) ? intval($request['offset']) : 0;
 
@@ -3952,6 +4040,41 @@ function handle_accept_delivery($request)
   )));
 }
 
+/**
+ * Courier position for the order's own customer (session) or tracking-link holder,
+ * only while the delivery is in transit.
+ */
+function handle_get_courier_location(array $request): void
+{
+  $app = App::getInstance('neighborhub');
+  $app->includeModel('order');
+
+  $tracking = Order::getCourierTracking((int) ($request['order_id'] ?? 0));
+  $token = $request['tracking_token'] ?? null;
+  $userId = (int) ($_SESSION['user']['id'] ?? 0);
+
+  $hasToken = $tracking && is_string($token) && !empty($tracking['tracking_token'])
+    && hash_equals($tracking['tracking_token'], $token);
+  $isOwner = $tracking && $userId > 0 && $tracking['customer_user_id'] === $userId;
+
+  // Same response for a missing order, so IDs cannot be probed
+  if (!$hasToken && !$isOwner) {
+    send_json_response(['success' => false, 'error' => 'You cannot track this order'], 403);
+  }
+
+  if ($tracking['state'] !== 'IN_TRANSIT') {
+    send_json_response(['success' => true, 'available' => false]);
+  }
+
+  send_json_response([
+    'success' => true,
+    'available' => true,
+    'courier' => $tracking['courier'],
+    'destination' => $tracking['destination'],
+    'arrived' => $tracking['arrived_at'] !== null,
+  ]);
+}
+
 function handle_update_location($request)
 {
   $app = App::getInstance();
@@ -4025,14 +4148,94 @@ function handle_update_location($request)
     }
   }
 
+  $arrivedOrderIds = [];
+  try {
+    $app->includeModel('order');
+    $arrivedOrderIds = Order::detectCourierArrival(
+      $courierId,
+      $latitude,
+      $longitude,
+      floatval($request['accuracy'] ?? 0)
+    );
+    foreach ($arrivedOrderIds as $arrivedOrderId) {
+      neighborhub_notify_courier_arrived($arrivedOrderId);
+    }
+  } catch (Exception $e) {
+    error_log("Arrival detection failed: " . $e->getMessage());
+  }
+
   http_response_code(200);
   exit(json_encode(array(
     'success' => true,
     'courier_id' => $courierId,
     'latitude' => $latitude,
     'longitude' => $longitude,
+    'arrived_order_ids' => $arrivedOrderIds,
     'message' => 'Location updated successfully'
   )));
+}
+
+function handle_mark_arrived($request)
+{
+  $app = App::getInstance();
+  $db = $app->db;
+  $app->includeModel('order');
+
+  $orderId = intval($request['order_id'] ?? 0);
+  if (!$orderId) {
+    send_json_response(['success' => false, 'error' => 'order_id parameter is required'], 400);
+  }
+
+  $courierStmt = $db->prepare("SELECT id FROM neighborhub_couriers WHERE user_id = ?");
+  $courierStmt->execute([$app->user->id]);
+  $courierId = $courierStmt->fetchColumn();
+  if (!$courierId) {
+    send_json_response(['success' => false, 'error' => 'You are not registered as a courier'], 403);
+  }
+
+  $order = Order::getOrderById($orderId);
+  if (!$order || (int)$order['courier_id'] !== (int)$courierId) {
+    send_json_response(['success' => false, 'error' => 'This order is not assigned to you'], 403);
+  }
+  if ($order['state'] !== 'IN_TRANSIT') {
+    send_json_response(['success' => false, 'error' => 'This delivery is not in transit'], 409);
+  }
+
+  if (Order::markArrived($orderId, $courierId, 'manual')) {
+    neighborhub_notify_courier_arrived($orderId);
+  }
+
+  send_json_response(['success' => true, 'order_id' => $orderId]);
+}
+
+function neighborhub_notify_courier_arrived($orderId)
+{
+  $app = App::getInstance();
+  $app->includeModel('notification');
+
+  $stmt = $app->db->prepare(
+    "SELECT c.user_id, o.order_number
+     FROM neighborhub_orders o
+     INNER JOIN neighborhub_customers c ON c.id = o.customer_id
+     WHERE o.id = ?"
+  );
+  $stmt->execute([$orderId]);
+  $recipient = $stmt->fetch(PDO::FETCH_ASSOC);
+
+  // Guests have no account to notify; they see the order status change instead.
+  if (!empty($recipient['user_id'])) {
+    Notification::create(
+      $recipient['user_id'],
+      'customer',
+      'courier_arrived',
+      'Your courier has arrived',
+      "Your courier is at the delivery address for order #{$recipient['order_number']}.",
+      $orderId,
+      '/?app=neighborhub&view=customer&p=dashboard',
+      'place',
+      'high'
+    );
+  }
 }
 
 function get_admin_live_tracking_metrics()
@@ -4072,6 +4275,75 @@ function get_admin_live_tracking_metrics()
     echo json_encode(['success' => false, 'error' => $e->getMessage()]);
     exit;
   }
+}
+
+function handle_upload_delivery_proof($request)
+{
+  $app = App::getInstance('neighborhub');
+  $app->includeModel('order');
+
+  $orderId = (int)($request['order_id'] ?? 0);
+  if (!$orderId) {
+    send_json_response(['success' => false, 'error' => 'order_id parameter is required'], 400);
+  }
+
+  $courierStmt = $app->db->prepare("SELECT id FROM neighborhub_couriers WHERE user_id = ?");
+  $courierStmt->execute([(int)$_SESSION['user']['id']]);
+  $courierId = (int)$courierStmt->fetchColumn();
+  if (!$courierId) {
+    send_json_response(['success' => false, 'error' => 'You are not registered as a courier'], 403);
+  }
+
+  $orderStmt = $app->db->prepare(
+    "SELECT id, merchant_id, courier_id, state
+     FROM neighborhub_orders
+     WHERE id = ?"
+  );
+  $orderStmt->execute([$orderId]);
+  $order = $orderStmt->fetch(PDO::FETCH_ASSOC);
+  if (!$order) {
+    send_json_response(['success' => false, 'error' => 'Order not found'], 404);
+  }
+  if ((int)$order['courier_id'] !== $courierId) {
+    send_json_response(['success' => false, 'error' => 'This order is not assigned to you'], 403);
+  }
+  if ($order['state'] !== 'IN_TRANSIT') {
+    send_json_response(['success' => false, 'error' => 'This order is no longer in transit'], 409);
+  }
+  if (!isset($_FILES['delivery_photo']) || $_FILES['delivery_photo']['error'] !== UPLOAD_ERR_OK) {
+    send_json_response(['success' => false, 'error' => 'Choose a delivery photo to upload'], 400);
+  }
+
+  $photo = $_FILES['delivery_photo'];
+  if ((int)$photo['size'] <= 0 || (int)$photo['size'] > 5 * 1024 * 1024) {
+    send_json_response(['success' => false, 'error' => 'The photo must be no larger than 5 MB'], 400);
+  }
+  $imageInfo = @getimagesize($photo['tmp_name']);
+  $finfo = new finfo(FILEINFO_MIME_TYPE);
+  $mimeType = $finfo->file($photo['tmp_name']);
+  $extensionsByMime = [
+    'image/jpeg' => 'jpg',
+    'image/png' => 'png',
+    'image/webp' => 'webp',
+  ];
+  if (!$imageInfo || !isset($extensionsByMime[$mimeType]) || $imageInfo['mime'] !== $mimeType) {
+    send_json_response(['success' => false, 'error' => 'Upload a valid JPEG, PNG, or WebP photo'], 400);
+  }
+  $photo['name'] = 'delivery-proof.' . $extensionsByMime[$mimeType];
+  $photo['type'] = $mimeType;
+
+  $uploadedUrls = Order::uploadOrderImages(
+    $orderId,
+    (int)$order['merchant_id'],
+    $photo,
+    'delivery_proof'
+  );
+  if (!$uploadedUrls) {
+    error_log("Failed to upload delivery proof for order " . $orderId);
+    send_json_response(['success' => false, 'error' => 'The delivery photo could not be saved'], 500);
+  }
+
+  send_json_response(['success' => true, 'image_url' => $uploadedUrls[0]]);
 }
 
 function handle_complete_delivery($request)
@@ -4120,7 +4392,7 @@ function handle_complete_delivery($request)
     )));
   }
 
-  if ($order['courier_id'] !== $courierId) {
+  if ((int)$order['courier_id'] !== (int)$courierId) {
     http_response_code(403);
     exit(json_encode(array(
       'success' => false,
@@ -4128,7 +4400,27 @@ function handle_complete_delivery($request)
     )));
   }
 
-  $deliveryCompleted = Order::completeDelivery($orderId);
+  $deliveryMethod = $request['delivery_method'] ?? '';
+  if (!in_array($deliveryMethod, ['left_at_door', 'handed_to_customer'], true)) {
+    send_json_response(['success' => false, 'error' => 'Choose a valid delivery confirmation method'], 400);
+  }
+  if ($deliveryMethod === 'left_at_door') {
+    $proofStmt = $db->prepare(
+      "SELECT id
+       FROM neighborhub_images
+       WHERE parent_type = 'order' AND parent_id = ? AND type = 'delivery_proof'
+       LIMIT 1"
+    );
+    $proofStmt->execute([$orderId]);
+    if (!$proofStmt->fetchColumn()) {
+      send_json_response([
+        'success' => false,
+        'error' => 'Upload a delivery photo before marking this order as delivered'
+      ], 400);
+    }
+  }
+
+  $deliveryCompleted = Order::completeDelivery($orderId, $deliveryMethod);
 
   if (!$deliveryCompleted) {
     http_response_code(500);
@@ -4492,7 +4784,11 @@ function handle_provision_merchant($request = null)
   $keywords = isset($request['keywords']) ? $request['keywords'] : null;
   $delivery_assignment_mode = isset($request['delivery_assignment_mode']) ? $request['delivery_assignment_mode'] : null;
   $delivery_max_distance = isset($request['delivery_max_distance']) ? $request['delivery_max_distance'] : null;
-  $stripeApiKey = isset($request['stripe_api_key']) ? $request['stripe_api_key'] : null;
+  // The form never receives the saved key, so blank means "keep it"; removal is explicit
+  $stripeApiKey = trim((string) ($request['stripe_api_key'] ?? ''));
+  if ($stripeApiKey === '') {
+    $stripeApiKey = empty($request['remove_stripe_api_key']) ? null : '';
+  }
   $stripe_percent_fee = isset($request['stripe_percent_fee']) ? $request['stripe_percent_fee'] : null;
   $stripe_flat_fee = isset($request['stripe_flat_fee']) ? $request['stripe_flat_fee'] : null;
   $status = isset($request['status']) ? $request['status'] : null;
@@ -5374,7 +5670,6 @@ function handle_cancel_order($request)
 {
   $app = App::getInstance();
   $app->includeModel('order');
-  $app->includeModel('customer');
 
   $orderId = isset($request['order_id']) ? intval($request['order_id']) : null;
   $trackingToken = $request['tracking_token'] ?? null;
@@ -5388,26 +5683,9 @@ function handle_cancel_order($request)
   }
 
   $order = Order::getOrderById($orderId);
-  if (!$order) {
-    http_response_code(404);
-    exit(json_encode(array(
-      'success' => false,
-      'error' => 'Order not found'
-    )));
-  }
-  $customer = Customer::getCustomerById($order['customer_id']);
-  $isCustomer = ($customer && $customer->user_id == $_SESSION['user']['id']);
-  $isMerchant = ($order['merchant_id'] !== null) ? validateMerchantStaff($_SESSION['user']['id'], $order['merchant_id']) : false;
-  $isAdmin = $app->user->is_admin ?? false;
-  $isTrackingValid = $trackingToken && $trackingToken === $order['tracking_token'];
-
-  if (!$isTrackingValid && !$isCustomer && !$isMerchant && !$isAdmin) {
-    http_response_code(403);
-    exit(json_encode(array(
-      'success' => false,
-      'error' => 'Unauthorized: You can only cancel your own orders or orders for your merchant'
-    )));
-  }
+  $roles = neighborhub_require_order_role($order, ['admin', 'customer', 'token', 'merchant'], $trackingToken);
+  $isAdmin = in_array('admin', $roles, true);
+  $isMerchant = in_array('merchant', $roles, true);
 
   $manualPayment = ($order['order_type'] ?? '') === 'WALK_IN' && empty($order['sandbox_mode']);
   if ($manualPayment && ($request['manual_refund_acknowledged'] ?? null) !== true) {
@@ -5791,14 +6069,13 @@ function ensure_merchant_access(int $user_id, int $merchant_id, array $allowed_r
     $stmt = $db->prepare(
       "SELECT staff_role, status 
              FROM neighborhub_merchant_users 
-             WHERE merchant_id = ? AND user_id = ?
-             LIMIT 1"
+             WHERE merchant_id = ? AND user_id = ?"
     );
     $stmt->execute([$merchant_id, $user_id]);
-    $relation = $stmt->fetch(PDO::FETCH_ASSOC);
+    $relations = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
     // 🚨 Safety Check 1: Do they exist in the system?
-    if (!$relation) {
+    if (!$relations) {
       send_json_response([
         'success' => false,
         'message' => 'Forbidden. You do not have permission to manage this merchant.'
@@ -5806,15 +6083,19 @@ function ensure_merchant_access(int $user_id, int $merchant_id, array $allowed_r
     }
 
     // 🚨 Safety Check 2: Is their staff invitation pending or inactive?
-    if ($relation['status'] !== 'active') {
+    $activeRelations = array_filter($relations, static function ($relation) {
+      return $relation['status'] === 'active';
+    });
+    if (!$activeRelations) {
       send_json_response([
         'success' => false,
-        'message' => 'Forbidden. Your employee status for this profile is currently ' . $relation['status'] . '.'
+        'message' => 'Forbidden. You do not have an active role for this merchant.'
       ], 403);
     }
 
     // 🚨 Safety Check 3: Is their role approved for this explicit endpoint case?
-    if (!empty($allowed_roles) && !in_array($relation['staff_role'], $allowed_roles, true)) {
+    $activeRoles = array_column($activeRelations, 'staff_role');
+    if (!empty($allowed_roles) && !array_intersect($activeRoles, $allowed_roles)) {
       send_json_response([
         'success' => false,
         'message' => 'Unauthorized. This feature requires elevated roles: ' . implode(', ', $allowed_roles) . '.'
@@ -5895,8 +6176,8 @@ function handle_get_system_state(array $request): void {
   try {
     $systemState = [];
 
-    // Get user ID from session (always available if logged in)
-    $userId = $_SESSION['user']['id'] ?? intval($request['user_id'] ?? 0);
+    // Never take the user from the request: this endpoint is reachable without authentication
+    $userId = (int) ($_SESSION['user']['id'] ?? 0);
     if (!$userId) {
       throw new Exception('User is not logged in');
     }
@@ -5929,6 +6210,9 @@ function handle_get_system_state(array $request): void {
 
     // Get merchant notifications if merchant_id is provided
     $merchantId = intval($request['merchant_id'] ?? 0);
+    if ($merchantId && empty($app->user->is_admin) && !validateMerchantStaff($userId, $merchantId)) {
+      $merchantId = 0;
+    }
     if ($merchantId) {
       $merchantUnreadCount = Notification::getUnreadCount($merchantId, 'merchant');
       $stmt = $db->prepare("
@@ -5949,6 +6233,11 @@ function handle_get_system_state(array $request): void {
 
     // Get courier notifications if courier_id is provided
     $courierId = intval($request['courier_id'] ?? 0);
+    if ($courierId && empty($app->user->is_admin)) {
+      $ownCourier = $db->prepare("SELECT id FROM neighborhub_couriers WHERE id = ? AND user_id = ?");
+      $ownCourier->execute([$courierId, $userId]);
+      $courierId = (int) $ownCourier->fetchColumn();
+    }
     if ($courierId) {
       $courierUnreadCount = Notification::getUnreadCount($courierId, 'courier');
       $stmt = $db->prepare("

@@ -743,7 +743,7 @@ $courier = $this->get('courier');
                 url: '/?api=neighborhub&action=mark_notification_read',
                 type: 'POST',
                 data: JSON.stringify({
-                    id: notificationId
+                    notification_id: notificationId
                 }),
                 success: (response) => {
                     if (response.success) {
@@ -800,7 +800,7 @@ $courier = $this->get('courier');
                 url: '/?api=neighborhub&action=dismiss_notification',
                 type: 'POST',
                 data: JSON.stringify({
-                    id: notificationId
+                    notification_id: notificationId
                 }),
                 success: (response) => {
                     if (response.success) {
@@ -833,7 +833,7 @@ $courier = $this->get('courier');
                 url: '/?api=neighborhub&action=delete_notification',
                 type: 'POST',
                 data: JSON.stringify({
-                    id: notificationId
+                    notification_id: notificationId
                 }),
                 success: (response) => {
                     if (response.success) {

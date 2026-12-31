@@ -12,7 +12,7 @@ COPY html/includes/storage/FileStorageManager.php html/includes/storage/StorageP
 COPY html/apps/admin/includes/UserManager.php html/apps/admin/includes/
 COPY html/apps/neighborhub/neighborhub.app.php html/apps/neighborhub/neighborhub.api.php html/apps/neighborhub/
 COPY html/apps/neighborhub/includes/classes/WalkInCheckout.class.php html/apps/neighborhub/includes/classes/WalkInPricing.class.php html/apps/neighborhub/includes/classes/assetmanager.class.php html/apps/neighborhub/includes/classes/HubSignalingEngine.class.php html/apps/neighborhub/includes/classes/NeighborhubReporting.class.php html/apps/neighborhub/includes/classes/
-COPY html/apps/neighborhub/includes/models/menu.model.php html/apps/neighborhub/includes/models/merchant.model.php html/apps/neighborhub/includes/models/order.model.php html/apps/neighborhub/includes/models/courier.model.php html/apps/neighborhub/includes/models/customer.model.php html/apps/neighborhub/includes/models/
+COPY html/apps/neighborhub/includes/models/menu.model.php html/apps/neighborhub/includes/models/merchant.model.php html/apps/neighborhub/includes/models/order.model.php html/apps/neighborhub/includes/models/courier.model.php html/apps/neighborhub/includes/models/customer.model.php html/apps/neighborhub/includes/models/notification.model.php html/apps/neighborhub/includes/models/
 COPY html/apps/neighborhub/actions/order/create.order.action.php html/apps/neighborhub/actions/order/
 COPY html/apps/neighborhub/views/components/cards/pending_order_card.php html/apps/neighborhub/views/components/cards/confirmed_order_card.php html/apps/neighborhub/views/components/cards/ready_order_card.php html/apps/neighborhub/views/components/cards/
 COPY html/apps/vault/vault.app.php html/apps/vault/

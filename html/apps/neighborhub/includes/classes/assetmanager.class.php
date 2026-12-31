@@ -9,13 +9,14 @@ class AssetManager
 {
     /**
      * Upload and attach multiple images to a specific parent entity
-     * * @param string $parentType ('product', 'merchant', 'courier')
+     * @param string $parentType ('product', 'merchant', 'courier', 'order')
      * @param int $parentId
      * @param int $merchantId Used to build the GCS folder structure
      * @param array $filesArray Typically $_FILES['gallery_images']
+     * @param string $imageType
      * @return array List of successfully uploaded public URLs
      */
-    public static function uploadMultipleImages($parentType, $parentId, $merchantId, $filesArray)
+    public static function uploadMultipleImages($parentType, $parentId, $merchantId, $filesArray, $imageType = 'default')
     {
         $uploadedUrls = array();
         try {
@@ -37,6 +38,9 @@ class AssetManager
                     break;
                 case 'courier':
                     $targetPath = "apps/neighborhub/couriers/" . intval($parentId) . "/images";
+                    break;
+                case 'order':
+                    $targetPath = "apps/neighborhub/merchants/" . intval($merchantId) . "/orders";
                     break;
                 default:
                     throw new Exception("Invalid parent type for image upload");
@@ -80,7 +84,7 @@ class AssetManager
                         $parentType, 
                         intval($parentId), 
                         $publicUrl,
-                        'default',
+                        $imageType,
                         '{}']);
                     
                     $uploadedUrls[] = $publicUrl;

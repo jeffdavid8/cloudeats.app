@@ -350,11 +350,20 @@ class AuthManager
     {
         if (!$username) return false;
 
+        // Session arrays are matched by id: OAuth 'username' can be a user-chosen display name.
+        $column = 'username';
+        $value = $username;
+        if (is_array($username)) {
+            $column = 'id';
+            $value = $username['id'] ?? null;
+            if (!$value) return false;
+        }
+
         // 3. Database Check (The Source of Truth)
         // We do this if a specific username was passed, or if the session was inconclusive
         try {
-            $stmt = $this->db->prepare("SELECT is_admin, role FROM users WHERE username = ? LIMIT 1");
-            $stmt->execute([$username]);
+            $stmt = $this->db->prepare("SELECT is_admin, role FROM users WHERE $column = ? LIMIT 1");
+            $stmt->execute([$value]);
             $user = $stmt->fetch(PDO::FETCH_ASSOC);
 
             if (!$user) return false;
@@ -376,15 +385,22 @@ class AuthManager
 
     public static function requireAdmin()
     {
+        if (isset($_SESSION['user']) && App::getInstance()->authManager->userIsAdmin($_SESSION['user'])) {
+            return;
+        }
 
-        if ((!isset($_SESSION['user']) && is_array($_SESSION['user']))
-            && ($_SESSION['user']['is_admin'] == false)
-        ) {
-            $url = '/?p=dashboard&msg=Access+required';
-            header("Location: $url");
-            echo "<script>location.replace(\"$url\");</script>";
+        if (isset($_GET['api'])) {
+            http_response_code(403);
+            echo json_encode(['error' => 'Admin privileges required']);
             exit();
         }
+
+        $url = '/?p=dashboard&msg=Access+required';
+        if (!headers_sent()) {
+            header("Location: $url");
+        }
+        echo "<script>location.replace(\"$url\");</script>";
+        exit();
     }
 
     public static function isAdmin()

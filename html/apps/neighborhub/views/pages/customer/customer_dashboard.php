@@ -50,6 +50,10 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
   }
 
+  .nh-order-card.active-order {
+    border-left: 3px solid #81c784;
+  }
+
   .filter-bar {
     background: rgba(255, 255, 255, 0.03);
     border: 1px solid rgba(255, 255, 255, 0.08);
@@ -86,7 +90,7 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
               <i class="fas fa-clock left"></i> Scheduled Orders
             </a>
             */ ?>
-            <a href="/?app=neighborhub&p=reports&view=customer" class="btn waves-effect waves-light teal">
+            <a href="/?app=neighborhub&p=reports&view=customer" class="btn waves-effect waves-light">
               <i class="material-icons left">file_download</i> Reports & Exports
             </a>
           </div>
@@ -111,7 +115,7 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
         </div>
 
         <!-- Orders Container -->
-        <div class="nh-content">
+        <div class="orders-container">
           <div class="row" id="orders-list" style="overflow-x: hidden;">
             <!-- Rendered dynamically via JS or PHP initial load -->
           </div>
@@ -135,14 +139,14 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
 
 <!-- Modal for order detail view -->
 <div id="order-detail-modal" class="modal mb-modal-fixed">
-  <div class="modal-header">
+  <div class="modal-header" style="width: 90%; max-width: 600px;">
     <h3 style="margin: 0;">Order Details</h3>
     <button type="button" onclick="closeOrderDetail()" style="background: none; border: none; font-size: 1.5rem; cursor: pointer; position: absolute; right: 1rem; margin: 0; padding: 0;">✕</button>
   </div>
   <div class="modal-content" style="max-width: 600px; width: 90%; max-height: 80vh; overflow-y: auto;">
     <div id="order-detail-content"></div>
   </div>
-  <div class="modal-footer">
+  <div class="modal-footer" style="width: 90%; max-width: 600px;">
     <button class="btn red" onclick="closeOrderDetail()">Close</button>
   </div>
 </div>
@@ -197,6 +201,49 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
     }
   });
 
+  function getOrderChip(state, arrivedAt) {
+    let colorClass = "grey";
+    let stateLabel = state;
+
+    switch (state) {
+      case "PENDING_CONFIRMATION":
+        colorClass = "blue";
+        stateLabel = "Pending Confirmation";
+        break;
+      case "SCHEDULED_PENDING":
+        colorClass = "blue";
+        stateLabel = "Scheduled Pending";
+        break;
+      case "CONFIRMED":
+        colorClass = "orange pulse";
+        stateLabel = "In Progress";
+        break;
+      case "READY_FOR_PICKUP":
+        colorClass = "green pulse";
+        stateLabel = "Ready for Pickup";
+        break;
+      case "IN_TRANSIT":
+        colorClass = arrivedAt ? "green pulse" : "purple";
+        stateLabel = arrivedAt ? "Courier Arrived" : "On the Way";
+        break;
+      case "DELIVERED":
+        colorClass = "teal pulse";
+        stateLabel = "Delivered";
+        break;
+      case "CANCELLED":
+        colorClass = "disabled";
+        stateLabel = "Cancelled";
+        break;
+      case "FAILED":
+        colorClass = "red";
+        stateLabel = "Failed";
+        break;
+    }
+
+    return `<span class="chip ${colorClass} white-text" data-status-badge>${stateLabel}</span>`;
+  }
+
+
   function getBadgeColor(state) {
     switch (state) {
       case 'DELIVERED':
@@ -221,7 +268,7 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
       var matchesSearch = (order.business_name || '').toLowerCase().includes(searchTerm) ||
         (order.order_number || '').toLowerCase().includes(searchTerm);
 
-      var isPending = ['PENDING', 'PENDING_CONFIRMATION', 'PREPARING', 'IN_TRANSIT'].includes(order.state);
+      var isPending = ['PENDING', 'PENDING_CONFIRMATION', 'SCHEDULED_PENDING', 'PREPARING', 'IN_TRANSIT'].includes(order.state);
       var matchesStatus = true;
 
       if (statusTerm === 'ACTIVE') matchesStatus = isPending;
@@ -253,7 +300,7 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
 
     var newHtml = '';
     pageOrders.forEach(function(order) {
-      var isPending = ['PENDING', 'PENDING_CONFIRMATION', 'PREPARING'].includes(order.state);
+      const isActive = ['PENDING_CONFIRMATION', 'SCHEDULED_PENDING', 'CONFIRMED', 'PREPARING', 'IN_TRANSIT', 'READY_FOR_PICKUP'].includes(order.state);
       var badgeBg = getBadgeColor(order.state);
       var dateObj = new Date(order.created_at);
       var dateStr = dateObj.toLocaleDateString('en-US', {
@@ -269,13 +316,13 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
 
       newHtml += `
     <div class="col s12 m6 l4" data-order-id="${order.id}">
-      <div class="card nh-order-card ${isPending ? 'active-order' : ''}">
+      <div class="card nh-order-card ${isActive ? 'active-order' : ''}">
         <div class="card-content">
           <!-- Stacked Card Header -->
           <div class="order-header" style="display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-bottom: 10px;">
-            <span class="new badge ${isPending ? 'pulse' : ''}" style="background-color: ${badgeBg}; margin: 0;" data-badge-caption="" data-status-badge="">
-              ${escapeHtml(order.state.replace(/_/g, ' '))}
-            </span>
+            
+            ${getOrderChip(order.state, order.arrived_at)}
+
             ${order.state === 'CANCELLED' && order.order_notes ? `<span style="color: #d32f2f; font-size: 0.75rem; font-weight: 600;">${escapeHtml(order.order_notes)}</span>` : ''}
             ${Number(order.sandbox_mode) === 1 ? '<span style="color: #ef6c00; font-weight: 700;">SANDBOX — NO PAYMENT COLLECTED</span>' : ''}
             <span class="card-title truncate" style="font-weight: 600; font-size: 1.15rem; margin: 0; color: #fff; width: 100%;" title="${escapeHtml(order.business_name || 'Unknown')}">
@@ -427,9 +474,9 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
                     <p style="margin: 0; color: var(--gray-500); font-size: 0.875rem;">Order Number</p>
                     <p style="margin: 0; font-family: monospace; font-weight: 600;">${escapeHtml(order.order_number)}</p>
                 </div>
-                <span class="nh-badge ${statusBadgeClass}">
-                    ${escapeHtml(order.state.replace(/_/g, ' '))}
-                </span>
+                
+                ${getOrderChip(order.state, order.arrived_at)}
+
             </div>
         </div>
 
@@ -503,14 +550,22 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
             </div>
         `;
     }
+    html += '<div style="display: flex; justify-content: space-between;">';
+    // Add reorder button
+    html += `
+        <button style="width: 50%;" type="button" class="btn teal" onclick="reorderGuestItems(${order.id})" style="width: 50%; margin-top: 1rem;">
+            <i class="fas fa-redo"></i> Order These Items Again
+        </button>
+    `;
 
-    if (order.state === 'PENDING' || order.state === 'PENDING_CONFIRMATION') {
+    if (['PENDING', 'PENDING_CONFIRMATION', 'SCHEDULED_PENDING'].includes(order.state)) {
       html += `
-        <button type="button" class="btn red" onclick="showCancelOrderModal(${order.id}, '${escapeHtml(order.order_number)}', ${Number(order.sandbox_mode)})" style="margin-top: 1rem; width: 100%;">
+        <button style="width: 50%;" type="button" class="btn red" onclick="showCancelOrderModal(${order.id}, '${escapeHtml(order.order_number)}', ${Number(order.sandbox_mode)})" style="margin-top: 1rem; width: 100%;">
             ${Number(order.sandbox_mode) === 1 ? 'Cancel Sandbox Order' : 'Cancel Order & Request Refund'}
         </button>
       `;
     }
+    html += '</div>';
 
     document.getElementById('order-detail-content').innerHTML = html;
   }
@@ -520,16 +575,16 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
     // Set the order info in the modal
     document.getElementById('cancel-order-number').textContent = orderNumber;
     document.getElementById('cancel-order-modal').dataset.orderId = orderId;
-    
+
     // Set the message based on sandbox mode
     const messageEl = document.getElementById('cancel-order-message');
     messageEl.textContent = isSandbox ? 'No payment was collected for this sandbox order.' : '';
-    
+
     // Update the call merchant link with the stored merchant phone
     const callLink = document.getElementById('cancel-call-merchant-link');
     const merchantPhone = window.currentOrderMerchantPhone || '';
     callLink.href = `tel:${merchantPhone}`;
-    
+
     // Use ModalManager to open the modal
     if (typeof CloudEatsModals !== 'undefined') {
       CloudEatsModals.open('cancel-order-modal');
@@ -549,7 +604,7 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
 
   function confirmCancelOrder() {
     const orderId = document.getElementById('cancel-order-modal').dataset.orderId;
-    
+
     if (!confirm('Are you sure you want to cancel this order? Since it has not been accepted by the merchant yet, your payment authorization will be released.')) {
       return;
     }
@@ -557,7 +612,7 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
     // Show loading state in the modal
     const modalContent = document.querySelector('#cancel-order-modal .modal-content');
     const originalContent = modalContent.innerHTML;
-    
+
     modalContent.innerHTML = `
       <div style="text-align: center; padding: 2rem;">
         <div class="quantum-spinner" style="height: 75px; margin: 0 auto;"></div>

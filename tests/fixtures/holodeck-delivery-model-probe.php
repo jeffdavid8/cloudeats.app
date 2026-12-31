@@ -60,10 +60,24 @@ function verifyDelivery(bool $condition, string $message): void
     }
 }
 
-function deliveryApi(string $action, int $userId, int $orderId, int $expectedStatus): array
+function deliveryApi(
+    string $action,
+    int $userId,
+    int $orderId,
+    int $expectedStatus,
+    string $deliveryMethod = 'handed_to_customer',
+    string $position = ''
+): array
 {
+    $command = [PHP_BINARY, '/probe/tests/fixtures/holodeck-delivery-api-worker.php',
+        $action, (string) $userId, (string) $orderId];
+    if ($action === 'complete_delivery') {
+        $command[] = $deliveryMethod;
+    } elseif ($position !== '') {
+        $command[] = $position;
+    }
     $process = proc_open(
-        [PHP_BINARY, '/probe/tests/fixtures/holodeck-delivery-api-worker.php', $action, (string) $userId, (string) $orderId],
+        $command,
         [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
         $pipes
     );
@@ -297,7 +311,7 @@ try {
     $otherCourierId = (int) $db->lastInsertId();
 
     verifyDelivery(!Order::acceptDeliveryJob($orderId, $courierId), 'A pending order was accepted.');
-    verifyDelivery(!Order::completeDelivery($orderId), 'A pending order was delivered.');
+    verifyDelivery(!Order::completeDelivery($orderId, 'handed_to_customer'), 'A pending order was delivered.');
     verifyDelivery((deliveryApi('accept_delivery', 0, $orderId, 401)['error'] ?? null) === 'Authentication required',
         'Guest rejection was not an authentication failure.');
     foreach (['accept_delivery', 'complete_delivery'] as $action) {
@@ -399,6 +413,121 @@ try {
     verifyDelivery($order && $order['state'] === 'IN_TRANSIT' && (int) $order['courier_id'] === $winner
         && (int) $order['locked_by_courier_id'] === $winner && $order['locked_at'] !== null,
         'Courier assignment was not persisted.');
+    verifyDelivery((deliveryApi('complete_delivery', $winningUser, $orderId, 400, 'left_at_door')['error'] ?? null)
+        === 'Upload a delivery photo before marking this order as delivered',
+        'Doorstep delivery was completed without proof.');
+    $query->execute([$notes]);
+    verifyDelivery(($query->fetch(PDO::FETCH_ASSOC)['state'] ?? null) === 'IN_TRANSIT',
+        'Rejected delivery without proof changed the order state.');
+
+    $db->prepare(
+        "UPDATE neighborhub_orders
+         SET meta = JSON_SET(COALESCE(meta, '{}'), '$.delivery_location', JSON_OBJECT('lat', '40.000000', 'lon', '-85.000000'))
+         WHERE id = ?"
+    )->execute([$orderId]);
+    $arrivalQuery = $db->prepare(
+        'SELECT arrived_at, arrival_method, arrival_candidate_at FROM neighborhub_orders WHERE id = ?'
+    );
+    $arrival = static function () use ($arrivalQuery, $orderId): array {
+        $arrivalQuery->execute([$orderId]);
+        return $arrivalQuery->fetch(PDO::FETCH_ASSOC);
+    };
+    $report = static fn(string $position): array
+        => deliveryApi('update_location', $winningUser, 0, 200, position: $position)['arrived_order_ids'];
+    foreach (['40.010000,-85.000000,10', '40.000000,-85.000000,500'] as $position) {
+        verifyDelivery($report($position) === [] && $arrival()['arrival_candidate_at'] === null,
+            'A distant or inaccurate reading counted toward arrival.');
+    }
+    verifyDelivery($report('40.000200,-85.000000,10') === [] && $report('40.000200,-85.000000,10') === []
+        && $arrival()['arrived_at'] === null, 'Arrival was recorded without two spaced readings.');
+    $db->prepare('UPDATE neighborhub_orders SET arrival_candidate_at = NOW() - INTERVAL 10 SECOND WHERE id = ?')
+        ->execute([$orderId]);
+    verifyDelivery($report('40.000200,-85.000000,10') === [$orderId] && $arrival()['arrival_method'] === 'gps',
+        'GPS arrival was not detected.');
+    deliveryApi('mark_arrived', $losingUser, $orderId, 403);
+    deliveryApi('mark_arrived', $winningUser, $orderId, 200);
+    verifyDelivery($arrival()['arrival_method'] === 'gps', 'A repeat report replaced the recorded arrival.');
+    $db->prepare('UPDATE neighborhub_orders SET arrived_at = NULL, arrival_method = NULL WHERE id = ?')
+        ->execute([$orderId]);
+    deliveryApi('mark_arrived', $winningUser, $orderId, 200);
+    verifyDelivery($arrival()['arrived_at'] !== null && $arrival()['arrival_method'] === 'manual',
+        'Manual arrival was not recorded.');
+
+    $token = 'abcdef0123456789';
+    $db->prepare('UPDATE neighborhub_orders SET tracking_token = ? WHERE id = ?')->execute([$token, $orderId]);
+    $track = static fn(int $userId, int $status, string $token = ''): array
+        => deliveryApi('get_courier_location', $userId, $orderId, $status, position: $token);
+    $owner = $db->prepare('SELECT user_id FROM neighborhub_customers WHERE id = ?');
+    $owner->execute([$customerId]);
+    $previousOwner = $owner->fetchColumn();
+    $setOwner = $db->prepare('UPDATE neighborhub_customers SET user_id = ? WHERE id = ?');
+    // The customer is also one of the racing couriers, so detach them before checking the loser
+    $setOwner->execute([null, $customerId]);
+    $track(0, 403);
+    $track(0, 403, 'ffff');
+    $track($losingUser, 403);
+    $tracked = $track(0, 200, $token);
+    verifyDelivery($tracked['available'] === true && abs($tracked['courier']['lat'] - 40.0002) < 0.00001
+        && (float) $tracked['destination']['lat'] === 40.0, 'The tracking link did not return the courier.');
+    $setOwner->execute([$losingUser, $customerId]);
+    verifyDelivery($track($losingUser, 200)['available'] === true, 'The customer could not track their order.');
+    $setOwner->execute([$previousOwner, $customerId]);
+    $db->prepare(
+        'UPDATE neighborhub_couriers SET last_location_update = NOW() - INTERVAL 1 DAY WHERE id = ?'
+    )->execute([$winner]);
+    verifyDelivery($track(0, 200, $token)['courier'] === null,
+        'A position from before this delivery was shared.');
+
+    $db->exec("INSERT INTO users (username, password, oauth_providers, role, is_admin, active)
+        VALUES ('holodeck_stranger', '!', '{}', 'user', 0, 1)");
+    $strangerId = (int) $db->lastInsertId();
+    $as = static fn(string $action, int $userId, int $status, string $token = ''): array
+        => deliveryApi($action, $userId, $orderId, $status, position: $token);
+    // A guest-owned order must not match an anonymous visitor (null == null)
+    $setOwner->execute([null, $customerId]);
+    foreach (['get_order', 'cancel_order', 'reorder_items'] as $action) {
+        $as($action, 0, 403);
+        $as($action, 0, 403, 'ffff');
+        $as($action, $strangerId, 403);
+    }
+    foreach (['get_order_ticket', 'promote_scheduled_order', 'cancel_scheduled_order', 'get_available_jobs'] as $action) {
+        $as($action, $strangerId, 403);
+    }
+    $as('get_system_state', 0, 400);
+    $db->exec("CREATE TABLE neighborhub_notifications (
+        id INT AUTO_INCREMENT PRIMARY KEY, uuid VARCHAR(36), recipient_id INT, recipient_type VARCHAR(20),
+        notification_type VARCHAR(50), order_id INT, title VARCHAR(255), message TEXT, action_url TEXT,
+        icon VARCHAR(50), priority VARCHAR(20), status VARCHAR(20) DEFAULT 'unread', metadata JSON,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP, read_at DATETIME, dismissed_at DATETIME,
+        expires_at DATETIME)");
+    $db->exec("INSERT INTO neighborhub_notifications
+        (uuid, recipient_id, recipient_type, notification_type, title, message)
+        VALUES (UUID(), 1, 'merchant', 'synthetic', 'Synthetic', 'Synthetic')");
+    $notificationId = (string) $db->lastInsertId();
+    foreach (['get_notifications', 'get_unread_notification_count', 'mark_all_notifications_read',
+        'delete_all_dismissed_notifications'] as $action) {
+        deliveryApi($action, $strangerId, 0, 403);
+        deliveryApi($action, 1, 0, 200);
+    }
+    foreach (['mark_notification_read', 'dismiss_notification', 'delete_notification'] as $action) {
+        deliveryApi($action, $strangerId, 0, 403, position: $notificationId);
+        deliveryApi($action, 1, 0, 200, position: $notificationId);
+    }
+    $db->exec('DROP TABLE neighborhub_notifications');
+    $visible = $as('get_order', 0, 200, $token);
+    verifyDelivery(!array_key_exists('tracking_token', $visible['order'])
+        && !array_key_exists('stripe_payment_intent_id', $visible['order'])
+        && array_keys($visible['merchant']) === ['id', 'business_name', 'phone', 'address', 'city', 'state',
+            'zip_code', 'store_hours', 'location'],
+        'The order lookup exposed private fields.');
+    $as('reorder_items', 0, 200, $token);
+    $as('cancel_order', 0, 400, $token);
+    $as('get_order', $winningUser, 200);
+    $setOwner->execute([$strangerId, $customerId]);
+    $as('get_order', $strangerId, 200);
+    $as('reorder_items', $strangerId, 200);
+    $setOwner->execute([$previousOwner, $customerId]);
+
     $completion = raceDeliveryRequests($db, $orderId, 'complete_delivery', [
         [$winningUser, $winner], [$winningUser, $winner],
     ]);
@@ -419,10 +548,12 @@ try {
     sort($statuses);
     verifyDelivery($statuses === [200, 500], 'Expected exactly one successful delivery completion.');
     deliveryApi('complete_delivery', $winningUser, $orderId, 500);
-    verifyDelivery(!Order::completeDelivery($orderId), 'Duplicate delivery completion succeeded.');
+    verifyDelivery($track(0, 200, $token)['available'] === false, 'Tracking continued after delivery.');
+    verifyDelivery(!Order::completeDelivery($orderId, 'handed_to_customer'), 'Duplicate delivery completion succeeded.');
     $query->execute([$notes]);
     $order = $query->fetch(PDO::FETCH_ASSOC);
     verifyDelivery($order && $order['state'] === 'DELIVERED' && $order['delivered_at'] !== null
+        && $order['delivery_method'] === 'handed_to_customer'
         && (int) $order['courier_id'] === $winner && $order['order_notes'] === $notes,
         'Completed delivery was not persisted.');
     $counts = $db->prepare('SELECT id, total_deliveries FROM neighborhub_couriers WHERE id IN (?, ?) ORDER BY id');

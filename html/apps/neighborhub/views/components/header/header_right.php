@@ -34,7 +34,13 @@ if ($isUserLoggedIn) {
                     nm.id, nm.business_name, nmu.staff_role
                 FROM neighborhub_merchants nm
                 JOIN neighborhub_merchant_users nmu ON nm.id = nmu.merchant_id
-                WHERE nm.user_id = ? AND nmu.status = 'active' AND nm.status != 'disabled'
+                WHERE nmu.user_id = ? AND nmu.status = 'active' AND nm.status != 'disabled'
+                  AND nmu.id = (
+                    SELECT mu.id FROM neighborhub_merchant_users mu
+                    WHERE mu.merchant_id = nm.id AND mu.user_id = nmu.user_id AND mu.status = 'active'
+                    ORDER BY CASE mu.staff_role WHEN 'owner' THEN 0 WHEN 'staff' THEN 1 WHEN 'delivery' THEN 2 ELSE 3 END
+                    LIMIT 1
+                  )
                 ORDER BY nm.business_name ASC"
             );
             $merchantStmt->execute([$userId]);

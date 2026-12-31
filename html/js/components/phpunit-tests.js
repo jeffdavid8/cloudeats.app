@@ -24,7 +24,101 @@ mb.registerComponent('phpunit-tests', function($element, componentData) {
     // Setup all event handlers
     setupMainControls();
     setupIndividualTestButtons();
+    setupPredeployCheck();
     updateStats();
+    
+    function apiFetch(url, options = {}) {
+        return fetch(url, {
+            ...options,
+            headers: { 'Authorization': 'Bearer ' + mb.csrf_token }
+        });
+    }
+    
+    function setText(id, text, ok) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.textContent = text;
+        el.className = ok ? 'green-text text-darken-2' : 'red-text text-darken-2';
+    }
+    
+    function setupPredeployCheck() {
+        const button = document.getElementById('run-predeploy');
+        if (!button) return;
+        button.addEventListener('click', () => runPredeployChecks(button));
+        loadDeployStatus();
+    }
+    
+    async function loadDeployStatus() {
+        try {
+            const response = await apiFetch('/?api=admin&action=migration_status');
+            const result = await response.json();
+            if (!result.success) throw new Error(result.error || 'Status unavailable');
+            
+            setText('predeploy-database', `Connected to ${result.database.database} (${result.database.environment})`, true);
+            
+            const problems = [];
+            Object.entries(result.apps).forEach(([app, status]) => {
+                const pending = status.migrations.filter(m => !m.applied).length;
+                const changed = status.migrations.filter(m => m.checksum_matches === false).length;
+                if (pending) problems.push(`${app}: ${pending} pending`);
+                if (changed) problems.push(`${app}: ${changed} changed since applied`);
+            });
+            setText('predeploy-migrations', problems.join(', ') || 'None', problems.length === 0);
+        } catch (error) {
+            setText('predeploy-database', `Could not check: ${error.message}`, false);
+            setText('predeploy-migrations', 'Unknown', false);
+        }
+    }
+    
+    // One PHPUnit process per file, so a crash in one check cannot hide the others
+    async function runPredeployChecks(button) {
+        const items = Array.from(document.querySelectorAll('.predeploy-item'));
+        const verdict = document.getElementById('predeploy-verdict');
+        let failed = 0;
+        button.disabled = true;
+        
+        items.forEach(item => {
+            item.querySelector('.predeploy-result').textContent = 'Waiting';
+            item.querySelector('.predeploy-result').className = 'secondary-content grey-text predeploy-result';
+            item.querySelector('.test-output').style.display = 'none';
+        });
+        
+        for (const [index, item] of items.entries()) {
+            const status = item.querySelector('.predeploy-result');
+            const output = item.querySelector('.test-output');
+            status.textContent = 'Running';
+            verdict.textContent = `Running ${index + 1} of ${items.length}...`;
+            verdict.className = 'blue-text';
+            
+            let result;
+            try {
+                const formData = new FormData();
+                formData.append('action', 'phpunit_run_single_test');
+                formData.append('test_file', item.dataset.testFile);
+                const response = await apiFetch('/?api=admin', { method: 'POST', body: formData });
+                result = await response.json();
+            } catch (error) {
+                result = { success: false, output: error.message };
+            }
+            
+            const passed = result.success && !result.nothing_verified;
+            if (!passed) {
+                failed++;
+                output.textContent = result.output || result.error || 'No output';
+                output.style.display = 'block';
+            }
+            status.textContent = passed
+                ? (result.skipped ? `Passed (${result.skipped} skipped)` : 'Passed')
+                : (result.success ? 'Not verified (skipped)' : 'Failed');
+            status.className = `secondary-content predeploy-result ${passed ? 'green-text text-darken-2' : 'red-text text-darken-2'}`;
+        }
+        
+        verdict.textContent = failed
+            ? `${failed} of ${items.length} checks need attention`
+            : `All ${items.length} checks passed`;
+        verdict.className = failed ? 'red-text text-darken-2' : 'green-text text-darken-2';
+        button.disabled = false;
+    }
     
     function setupMainControls() {
         // Event listeners for main controls
@@ -92,7 +186,7 @@ mb.registerComponent('phpunit-tests', function($element, componentData) {
             formData.append('test_filter', testFilter);
             formData.append('coverage', coverage);
             
-            const response = await fetch('/?api=admin', {
+            const response = await apiFetch('/?api=admin', {
                 method: 'POST',
                 body: formData
             });
@@ -128,7 +222,7 @@ mb.registerComponent('phpunit-tests', function($element, componentData) {
     // Individual test runner
     async function runSingleTest(testFile) {
         try {
-            const testItem = document.querySelector(`[data-test-file="${testFile}"]`);
+            const testItem = document.querySelector(`.test-file-item[data-test-file="${testFile}"]`);
             const statusEl = testItem.querySelector('.test-status');
             const resultsEl = testItem.querySelector('.test-results');
             
@@ -144,7 +238,7 @@ mb.registerComponent('phpunit-tests', function($element, componentData) {
             formData.append('action', 'phpunit_run_single_test');
             formData.append('test_file', testFile);
             
-            const response = await fetch('/?api=admin', {
+            const response = await apiFetch('/?api=admin', {
                 method: 'POST',
                 body: formData
             });
@@ -155,11 +249,11 @@ mb.registerComponent('phpunit-tests', function($element, componentData) {
             // Update status and show results
             if (result.success) {
                 statusEl.textContent = 'Passed';
-                statusEl.className = 'badge green success';
+                statusEl.className = 'badge green success test-status';
                 resultsEl.querySelector('.test-output').className = 'test-output success';
             } else {
                 statusEl.textContent = 'Failed';
-                statusEl.className = 'badge red error';
+                statusEl.className = 'badge red error test-status';
                 resultsEl.querySelector('.test-output').className = 'test-output error';
             }
             
@@ -178,7 +272,7 @@ mb.registerComponent('phpunit-tests', function($element, componentData) {
     
     async function viewTestCode(testFile) {
         try {
-            const response = await fetch(`/?api=admin&action=phpunit_get_test_content&test_file=${encodeURIComponent(testFile)}`);
+            const response = await apiFetch(`/?api=admin&action=phpunit_get_test_content&test_file=${encodeURIComponent(testFile)}`);
             const result = await response.json();
             
             if (result.error) {

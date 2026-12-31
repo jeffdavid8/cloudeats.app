@@ -32,29 +32,19 @@ nh.setLocation = function (coords) {
   });
 };
 
+// Preferences live in "mediabrain"; "cloudeats-app" only holds guest order tokens
 (function () {
-  const rawStorage = localStorage.getItem("cloudeats-app");
-  if (rawStorage) {
-    mb.storage = JSON.parse(rawStorage);
-    if (!mb.storage.apps.neighborhub) {
-      mb.storage.apps.neighborhub = {
-        currentDraft: [],
-        chronicle: [],
-        preferences: {
-          mute_audio: false,
-          map_center: null,
-          terms_accepted: false,
-          guest: {
-            phone: null,
-          },
-        },
-      };
-      storage_set();
-    }
-    storage_get();
-  }
-  if (!mb.storage.apps.neighborhub.preferences.map_center) {
-  }
+  mb.storage = JSON.parse(localStorage.getItem("mediabrain")) || {};
+  mb.storage.apps = mb.storage.apps || {};
+  const app = (mb.storage.apps.neighborhub = mb.storage.apps.neighborhub || {});
+  app.currentDraft = app.currentDraft || [];
+  app.chronicle = app.chronicle || [];
+  app.preferences = Object.assign(
+    { mute_audio: false, map_center: null, terms_accepted: false },
+    app.preferences,
+  );
+  app.preferences.guest = Object.assign({ phone: null }, app.preferences.guest);
+  storage_set();
 })();
 
 $(document).ready(function () {

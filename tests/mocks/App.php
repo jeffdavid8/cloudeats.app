@@ -8,6 +8,7 @@ class App {
     private static $_instance = null;
     private $eventLogger = null;
     public $db = null;
+    public $authManager = null;
 
     public static function getInstance() {
         if (self::$_instance === null) {
@@ -32,6 +33,11 @@ class App {
     // Mock method for including classes
     public function includeClass($className) {
         // Mock implementation - classes are already included in setUp
+        return true;
+    }
+
+    // Models are preloaded by tests/bootstrap.php
+    public function includeModel($modelName) {
         return true;
     }
 }

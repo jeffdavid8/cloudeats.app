@@ -28,14 +28,14 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
         }
         NHCart.activeMerchantId = <?= ($merchantId) ? $merchantId : 'null' ?>;
         NHCart.clear();
-        
+
         // Add tracking token to localStorage after successful checkout
         const trackingToken = <?= json_encode($trackingTokenFromCheckout) ?>;
         if (trackingToken && window.GuestOrderStorage) {
           window.GuestOrderStorage.addToken(trackingToken);
           console.log('[Checkout Success] Added tracking token to localStorage');
         }
-        
+
         const url = new URL(window.location.href);
         url.searchParams.delete('action');
         url.searchParams.delete('session_key');
@@ -55,18 +55,54 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
     padding-bottom: 4rem;
   }
 
+  .preloader-wrapper {
+    margin: auto;
+  }
+
   #guest-orders-list {
-    display: flex;
-    flex-wrap: wrap;
+    /* display: flex;
+    flex-wrap: wrap; */
     width: 100%;
     gap: 1rem;
   }
 
+  #guest-orders-list.row {
+    margin-left: -0.75rem;
+    margin-right: -0.75rem;
+    overflow-y: visible;
+    display: grid;
+  }
+
   #guest-orders-list .col {
+    display: flex;
+    flex-direction: column;
+    min-height: 1px;
+    padding: 0;
+    margin: 0;
     flex: 1 1 auto;
     margin: 0;
     text-align: center;
   }
+
+  @media only screen and (min-width: 992px) {
+    #guest-orders-list {
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1.5rem;
+      padding: 0 0.75rem;
+    }
+  }
+
+#guest-orders-list.row .col.s12 {
+  width: auto;
+}
+
+#guest-orders-list.row .col.m4 {
+  width: auto;
+}
+
+#guest-orders-list.row .col.l3 {
+  width: auto;
+}
 
   .nh-order-card {
     transition: transform 0.2s ease, box-shadow 0.2s ease;
@@ -146,8 +182,9 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
 
 <main class="container guest-dashboard">
   <section class="guest-dashboard-current-orders">
-    <div class="row" id="guest-orders-list" style="display: flex; flex-wrap: wrap; width: 100%;">
+    <div class="row" id="guest-orders-list" style="width: 100%;">
       <!-- Rendered dynamically via JS -->
+
     </div>
 
     <!-- Pagination Controls -->
@@ -281,31 +318,78 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
    */
   function getStatusColor(state) {
     switch (state) {
-      case 'DELIVERED':
-        return '#2e7d32';
-      case 'CANCELLED':
-        return '#616161';
       case 'PENDING':
       case 'PENDING_CONFIRMATION':
       case 'PREPARING':
-        return '#f57c00';
+        return 'orange pulse';
+      case 'READY_FOR_PICKUP':
+        return 'green pulse';
+      case 'IN_TRANSIT':
+        return 'purple pulse';
+      case 'DELIVERED':
+        return 'green pulse';
+      case 'CANCELLED':
+        return 'gray';
+      case 'FAILED':
+        return 'red';
       default:
-        return '#1e88e5';
+        return 'blue';
     }
+  }
+
+  function getOrderChip(state, arrivedAt) {
+    let colorClass = "grey";
+    let stateLabel = state;
+
+    switch (state) {
+      case "PENDING_CONFIRMATION":
+        colorClass = "blue";
+        stateLabel = "Pending Confirmation";
+        break;
+      case "SCHEDULED_PENDING":
+        colorClass = "blue";
+        stateLabel = "Scheduled Pending";
+        break;
+      case "CONFIRMED":
+        colorClass = "orange pulse";
+        stateLabel = "In Progress";
+        break;
+      case "READY_FOR_PICKUP":
+        colorClass = "green pulse";
+        stateLabel = "Ready for Pickup";
+        break;
+      case "IN_TRANSIT":
+        colorClass = arrivedAt ? "green pulse" : "purple";
+        stateLabel = arrivedAt ? "Courier Arrived" : "On the Way";
+        break;
+      case "DELIVERED":
+        colorClass = "teal pulse";
+        stateLabel = "Delivered";
+        break;
+      case "CANCELLED":
+        colorClass = "disabled";
+        stateLabel = "Cancelled";
+        break;
+      case "FAILED":
+        colorClass = "red";
+        stateLabel = "Failed";
+        break;
+    }
+
+    return `<span class="chip ${colorClass} white-text" data-status-badge>${stateLabel}</span>`;
   }
 
   /**
    * Render guest orders as cards
    */
   function renderGuestOrders() {
-    const maxGuestOrders = 5;
+    //const maxGuestOrders = 5;
     const ordersList = document.getElementById('guest-orders-list');
     const paginationControls = document.getElementById('guest-pagination-controls');
 
     if (!ordersList) return;
 
     if (window.guestFilteredOrders.length === 0) {
-      ordersList.innerHTML = '<div class="col s12 center-align grey-text" style="padding: 3rem;">No orders yet</div>';
       paginationControls.style.display = 'none';
       return;
     }
@@ -316,7 +400,7 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
 
     let newHtml = '';
     pageOrders.forEach(function(order) {
-      const isPending = ['PENDING', 'PENDING_CONFIRMATION', 'PREPARING', 'IN_TRANSIT'].includes(order.state);
+      const isActive = ['PENDING_CONFIRMATION', 'SCHEDULED_PENDING', 'CONFIRMED', 'PREPARING', 'IN_TRANSIT', 'READY_FOR_PICKUP'].includes(order.state);
       const badgeBg = getStatusColor(order.state);
       const dateObj = new Date(order.created_at);
       const dateStr = dateObj.toLocaleDateString('en-US', {
@@ -331,14 +415,14 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
       });
 
       newHtml += `
-      <div class="col s12 m4 l3">
-        <div class="card nh-order-card ${isPending ? 'active-order' : ''}">
+      <div class="col s12 m4 l3" data-order-id="${order.id}">
+        <div class="card nh-order-card ${isActive ? 'active-order' : ''}">
           <div class="card-content">
             <!-- Stacked Card Header -->
             <div class="order-header" style="display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-bottom: 10px;">
-              <span class="new badge ${isPending ? 'pulse' : ''}" style="background-color: ${badgeBg}; margin: 0;" data-badge-caption="">
-                ${escapeHtml(order.state.replace(/_/g, ' '))}
-              </span>
+              
+              ${getOrderChip(order.state, order.arrived_at)}
+
               ${order.state === 'CANCELLED' && order.order_notes ? `<span style="color: #d32f2f; font-size: 0.75rem; font-weight: 600;">${escapeHtml(order.order_notes)}</span>` : ''}
               ${Number(order.sandbox_mode) === 1 ? '<span style="color: #ef6c00; font-weight: 700;">SANDBOX</span>' : ''}
               <span class="card-title truncate" style="font-weight: 600; font-size: 1.15rem; margin: 0; width: 100%;" title="${escapeHtml(order.business_name || 'Unknown')}">
@@ -387,12 +471,13 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
     });
 
     // add a card to the end to tell the user to login to be able to track more than 5 orders
-
+    /*
     if (pageOrders.length >= maxGuestOrders - 2) {
       newHtml += `<div class="col s12 m6 l4">
       <div class="card"><div class="card-content"><a href="?p=login">Login</a> to track more orders</div></div>
       </div>`;
     }
+    */
 
     ordersList.innerHTML = newHtml;
 
@@ -434,12 +519,13 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
     if (typeof loading === 'function') loading(1);
 
     mb.ajax({
-      type: 'GET',
-      url: '/?api=neighborhub',
-      data: {
-        action: 'get_order',
-        order_id: orderId
-      },
+      type: 'POST',
+      url: '/?api=neighborhub&action=get_order',
+      data: JSON.stringify({
+        order_id: orderId,
+        tracking_token: guestTrackingToken(orderId)
+      }),
+      contentType: 'application/json',
       dataType: 'json',
       success: function(response) {
         if (response.success && response.order) {
@@ -462,6 +548,12 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
     });
   }
 
+  // Tokens come from this browser's own order list; get_order never returns them
+  function guestTrackingToken(orderId) {
+    const order = (window.guestAllOrders || []).find(o => o.id == orderId);
+    return order ? order.tracking_token : '';
+  }
+
   /**
    * Display guest order detail in modal
    */
@@ -477,9 +569,9 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
                     <p style="margin: 0; color: var(--gray-500); font-size: 0.875rem;">Order Number</p>
                     <p style="margin: 0; font-family: monospace; font-weight: 600;">${escapeHtml(order.order_number)}</p>
                 </div>
-                <span class="nh-badge" style="background-color: ${getBadgeColor(order.state)}; color: white; padding: 0.5rem 1rem; border-radius: 4px; font-weight: 600;">
-                    ${escapeHtml(order.state.replace(/_/g, ' '))}
-                </span>
+                
+                ${getOrderChip(order.state, order.arrived_at)}
+
             </div>
         </div>
 
@@ -554,9 +646,9 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
     `;
 
     // Add cancel button if order is in pending_confirmation, pending, or scheduled_pending state
-    if (order.state === 'PENDING' || order.state === 'PENDING_CONFIRMATION' || order.state === 'SCHEDULED_PENDING') {
+    if (['PENDING', 'PENDING_CONFIRMATION', 'SCHEDULED_PENDING'].includes(order.state)) {
       html += `
-        <button type="button" class="btn red" onclick="showGuestContactMerchantAndCancel(${order.id}, '${order.order_number}', '${order.tracking_token}')" style="margin-top: 1rem; width: 50%;">
+        <button type="button" class="btn red" onclick="showGuestContactMerchantAndCancel(${order.id}, '${order.order_number}', '${guestTrackingToken(order.id)}')" style="margin-top: 1rem; width: 50%;">
             ${Number(order.sandbox_mode) === 1 ? 'Cancel Sandbox Order' : 'Cancel Order & Request Refund'}
         </button>
       `;
@@ -573,7 +665,7 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
     modal.dataset.orderId = orderId;
     $('#cancel-order-number', modal).text(orderNumber);
     modal.dataset.trackingToken = trackingToken;
-    
+
     // Use ModalManager to properly track this modal in the stack
     if (typeof CloudEatsModals !== 'undefined') {
       CloudEatsModals.open('cancel-guest-order-modal');
@@ -658,12 +750,13 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
     if (typeof loading === 'function') loading(1);
 
     mb.ajax({
-      type: 'GET',
-      url: '/?api=neighborhub',
-      data: {
-        action: 'reorder_items',
-        order_id: orderId
-      },
+      type: 'POST',
+      url: '/?api=neighborhub&action=reorder_items',
+      data: JSON.stringify({
+        order_id: orderId,
+        tracking_token: guestTrackingToken(orderId)
+      }),
+      contentType: 'application/json',
       dataType: 'json',
       success: function(response) {
         if (response.success && response.merchant_id) {
@@ -719,22 +812,29 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
    * Initialize on page load
    */
   document.addEventListener('DOMContentLoaded', function() {
+
     // Fetch guest orders from API if we have stored tokens in localStorage
     if (window.GuestOrderStorage) {
+      const ordersList = document.getElementById('guest-orders-list');
       const tokens = window.GuestOrderStorage.getTokens();
       if (tokens && tokens.length > 0) {
+
+        ordersList.innerHTML = '<div class="preloader-wrapper active"><div class="spinner-layer spinner-red-only"><div class="circle-clipper left"><div class="circle"></div></div><div class="gap-patch"><div class="circle"></div></div><div class="circle-clipper right"><div class="circle"></div></div></div></div>';
+
         // Fetch orders from API
         mb.ajax({
           url: "/?api=neighborhub&action=get_guest_orders",
           type: "POST",
           contentType: "application/json",
-          data: JSON.stringify({ tokens: tokens }),
+          data: JSON.stringify({
+            tokens: tokens
+          }),
           success: (response) => {
             if (response.success && response.orders) {
               window.guestAllOrders = Array.isArray(response.orders) ? response.orders : [];
               window.guestFilteredOrders = [...window.guestAllOrders];
               renderGuestOrders();
-              
+
               // Initialize guest order poller if we have orders
               if (window.guestAllOrders.length > 0) {
                 window.guestOrderPoller = new NeighborhubPoller('guest', null);
@@ -745,9 +845,11 @@ if (isset($_SESSION[get_var('session_key')]) && get_var('action', false) == 'che
             console.error("[Public Dashboard] Failed to fetch guest orders:", error);
           }
         });
+      } else {
+        ordersList.innerHTML = '<div class="chip" style="margin: 0 auto; background-color:#ccc;margin-bottom: 1rem;">No orders yet</div>';
       }
     }
-    
+
     // Initial render (empty until orders load)
     renderGuestOrders();
   });

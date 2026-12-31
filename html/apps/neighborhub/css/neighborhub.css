@@ -1071,6 +1071,10 @@ header.header #user-dropdown {
 .dayMode .btn i {
   color: inherit !important;
 }
+.nightMode .btn.disabled, .nightMode .disabled.btn-large, .nightMode .disabled.btn-small, .nightMode .btn-floating.disabled, .nightMode .btn-large.disabled, .nightMode .btn-small.disabled,  .nightMode.btn-flat.disabled,  .nightMode.btn:disabled, .nightMode .btn-large:disabled, .nightMode .btn-small:disabled, .nightMode .btn-floating:disabled, .nightMode .btn-large:disabled, .nightMode .btn-small:disabled, .nightMode .btn-flat:disabled, .nightMode .btn[disabled], .nightMode .btn-large[disabled], .nightMode .btn-small[disabled], .nightMode .btn-floating[disabled], .nightMode .btn-large[disabled], .nightMode .btn-small[disabled], .nightMode .btn-flat[disabled] {
+  background-color: #111 !important;
+  color: #4D4D4D !important;
+}
 .nh-btn {
   display: inline-flex;
   align-items: center;

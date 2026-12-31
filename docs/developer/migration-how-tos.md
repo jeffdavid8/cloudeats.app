@@ -19,6 +19,8 @@ php cmd/migrate.php create neighborhub add_delivery_window
 
 Supported apps are `admin`, `stitch`, and `neighborhub`. `up all` applies them in dependency order: Admin, Stitch, then NeighborHub. `down` rolls back only the latest applied migration for one app and requires `--yes`. The CLI defaults to production database configuration unless `APP_ENV=development` or `--env=development` is specified. Production settings come from the same `DB_HOST`, `DB_NAME`, `DB_USER`, and `DB_PASS` environment variables as the web application.
 
+The Neighborhub merchant multiple-roles migration changes the merchant/user unique index to include the role. Apply it before using the updated staff management screen. Existing roles are retained; removing a roster entry removes only that role. The delivery staff role does not create a courier profile, which must be provisioned separately by a platform administrator.
+
 `create` writes a timestamped migration skeleton under `html/apps/<app>/migrations/`; it does not connect to the database. Fill in the `up` callback and include `down` only if reversing the change is safe.
 
 `adopt <app>` verifies the baseline's expected table and column names and foreign-key relationships, then records that baseline as applied **without executing its `up` callback**. It requires both `--yes` and `--schema-reviewed`. Before using it, manually compare the live database to the baseline for column types, nullability, defaults, indexes, unique constraints, check constraints, spatial definitions, and table engine; the automatic verifier does not compare those properties. Adopt one app at a time in dependency order: Admin, Stitch, NeighborHub. A mismatch in the automatically checked structure stops adoption without recording the baseline.

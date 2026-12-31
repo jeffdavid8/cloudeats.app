@@ -53,9 +53,79 @@ function scanTestFiles($directory) {
 }
 
 $testFiles = scanTestFiles($testDirectory);
+
+// Pre-deploy checks: the tests that must pass before shipping
+$criticalTests = [
+    'Unit/AuthManagerTest.php' => 'Admin access control',
+    'Integration/AuthenticationFlowTest.php' => 'Login and sessions',
+    'Unit/UserAccessTest.php' => 'User access',
+    'Unit/NeighborhubMerchantCheckoutTest.php' => 'Checkout',
+    'Unit/WalkInPricingTest.php' => 'Walk-in pricing',
+    'Unit/NeighborhubSandboxConfirmationTest.php' => 'Order confirmation',
+    'Unit/OrderSchedulingTest.php' => 'Scheduled orders',
+    'Unit/NeighborhubOperationalApiTest.php' => 'Merchant open/closed status',
+    'Unit/VendorHoursCheckerTest.php' => 'Store hours',
+    'Unit/NeighborhubRoutingTest.php' => 'Page routing',
+    'Unit/VaultSecurityTest.php' => 'Vault security',
+    'Unit/VaultLedgerAuditTest.php' => 'Vault ledger',
+    'Unit/DatabaseMigrationRunnerTest.php' => 'Database migrations',
+    'Unit/AdminTest.php' => 'Admin tools',
+    'Unit/AdminBackupRestoreTest.php' => 'Backup and restore',
+    'Unit/MaintenanceModeTest.php' => 'Maintenance mode',
+    'Integration/SystemIntegrationTest.php' => 'System integration',
+];
+
+// Mirrors the guard in tests/bootstrap.php
+$testDatabase = '';
+if (is_readable($projectRoot . '/.env.test')) {
+    if (preg_match('/^DB_NAME\s*=\s*["\']?([\w-]+)/m', file_get_contents($projectRoot . '/.env.test'), $match)) {
+        $testDatabase = $match[1];
+    }
+}
+$testDatabaseSafe = (bool)preg_match('/[-_]test$/', $testDatabase);
 ?>
 
 <div class="phpunit-tests" data-component="phpunit-tests">
+<div class="row">
+    <div class="col s12">
+        <div class="card">
+            <div class="card-content">
+                <span class="card-title">
+                    <i class="material-icons left">rocket_launch</i>
+                    Pre-deploy Check
+                </span>
+                <p><strong>Live database:</strong> <span id="predeploy-database">Checking&hellip;</span></p>
+                <p><strong>Pending migrations:</strong> <span id="predeploy-migrations">Checking&hellip;</span>
+                    (<a href="?app=admin&amp;p=migrations">Migrations</a>)</p>
+                <p><strong>Test database:</strong>
+                    <?php if ($testDatabaseSafe): ?>
+                        <span class="green-text text-darken-2"><?php echo htmlspecialchars($testDatabase); ?></span>
+                    <?php else: ?>
+                        <span class="red-text text-darken-2">Not configured. Add a <code>.env.test</code> whose DB_NAME ends in <code>-test</code> to run these checks.</span>
+                    <?php endif; ?>
+                </p>
+                <p style="margin: 15px 0;">
+                    <button id="run-predeploy" class="btn green waves-effect waves-light"<?php echo $testDatabaseSafe && $phpunitAvailable ? '' : ' disabled'; ?>>
+                        <i class="material-icons left">fact_check</i>
+                        Run <?php echo count($criticalTests); ?> critical checks
+                    </button>
+                    <strong id="predeploy-verdict" style="margin-left: 15px;"></strong>
+                </p>
+                <ul class="collection">
+                    <?php foreach ($criticalTests as $file => $label): ?>
+                    <li class="collection-item predeploy-item" data-test-file="<?php echo htmlspecialchars($file); ?>">
+                        <?php echo htmlspecialchars($label); ?>
+                        <span class="secondary-content grey-text predeploy-result">Not run</span>
+                        <pre class="test-output" style="display: none;"></pre>
+                    </li>
+                    <?php endforeach; ?>
+                </ul>
+                <p class="grey-text">The delivery and courier flow is covered separately by the Holodeck Docker test, run from the command line.</p>
+            </div>
+        </div>
+    </div>
+</div>
+
 <div class="row">
     <div class="col s12">
         <div class="card">

@@ -9,7 +9,7 @@ if (!defined('MB_RUNNING')) exit;
  * 
  */
 
-class Merchant
+class Merchant implements JsonSerializable
 {
     /**
      * Merchant model instance
@@ -63,6 +63,14 @@ class Merchant
     public $created_at;
     public $updated_at;
     public $gallery;
+
+    /** Pages and API responses embed merchants as JSON, so secrets must never serialize. */
+    public function jsonSerialize(): array
+    {
+        $public = get_object_vars($this);
+        unset($public['stripe_api_key']);
+        return $public;
+    }
 
     public function __construct($data = [])
     {
@@ -983,9 +991,9 @@ class Merchant
 
             // Check if relationship already exists
             $existingCheck = $db->prepare(
-                "SELECT id FROM neighborhub_merchant_users WHERE merchant_id = ? AND user_id = ?"
+                "SELECT id FROM neighborhub_merchant_users WHERE merchant_id = ? AND user_id = ? AND staff_role = ?"
             );
-            $existingCheck->execute([$merchantId, $userId]);
+            $existingCheck->execute([$merchantId, $userId, $role]);
             if ($existingCheck->fetch()) {
                 error_log("Merchant::addStaffMember Warning: Staff relationship already exists for merchant $merchantId and user $userId");
                 return false;
@@ -1108,7 +1116,7 @@ class Merchant
         static $owners = [];
         if (isset($owners[$this->id][$userId])) return $owners[$this->id][$userId];
         $db = App::getInstance()->db;
-        $stmt = $db->prepare("SELECT staff_role FROM neighborhub_merchant_users WHERE merchant_id = ? AND user_id = ? LIMIT 1");
+        $stmt = $db->prepare("SELECT staff_role FROM neighborhub_merchant_users WHERE merchant_id = ? AND user_id = ? AND staff_role = 'owner' AND status = 'active' LIMIT 1");
         $stmt->execute([$this->id, $userId]);
         $owners[$this->id][$userId] = $stmt->fetchColumn() === 'owner';
         

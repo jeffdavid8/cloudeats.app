@@ -359,6 +359,7 @@ if (!isset($storeHours['weekly']) || !is_array($storeHours['weekly'])) {
       </div>
       <button class="btn waves-effect waves-light">Link Member</button>
     </form>
+    <p class="grey-text text-darken-1">The Delivery Driver staff role does not create a courier profile. A platform administrator must provision that separately.</p>
 
     <h3>Active Team Roster</h3>
     <table class="striped responded">
@@ -376,7 +377,7 @@ if (!isset($storeHours['weekly']) || !is_array($storeHours['weekly'])) {
           </tr>
         <?php else: ?>
           <?php foreach ($staff_roster as $row): ?>
-            <tr id="staff-row-<?php echo $row['user_id']; ?>">
+            <tr id="staff-row-<?php echo (int)$row['id']; ?>">
               <td>
                 <strong><?php echo htmlspecialchars($row['username'] ?: 'Unnamed User'); ?></strong><br>
                 <span class="grey-text text-darken-1" style="font-size: 0.85rem;"><?php echo htmlspecialchars($row['email']); ?></span>
@@ -387,7 +388,7 @@ if (!isset($storeHours['weekly']) || !is_array($storeHours['weekly'])) {
                 </span>
               </td>
               <td>
-                <button class="btn btn-danger waves-effect waves-light" style="padding: 0 0.8rem; font-size: 0.85rem;" onclick="removeStaff(<?php echo $row['user_id']; ?>)">
+                <button class="btn btn-danger waves-effect waves-light" style="padding: 0 0.8rem; font-size: 0.85rem;" onclick="removeStaff(<?php echo (int)$row['id']; ?>)">
                   Remove
                 </button>
               </td>
@@ -760,8 +761,8 @@ if (!isset($storeHours['weekly']) || !is_array($storeHours['weekly'])) {
     });
   }
 
-  function removeStaff(userId) {
-    if (!confirm('Are you sure you want to remove this staff member?')) return;
+  function removeStaff(relationId) {
+    if (!confirm('Are you sure you want to remove this staff role?')) return;
     mb.ajax({
       url: '?api=neighborhub&action=manage_staff_members',
       method: 'POST',
@@ -769,14 +770,14 @@ if (!isset($storeHours['weekly']) || !is_array($storeHours['weekly'])) {
         action: 'manage_staff_members',
         merchant_id: merchantId,
         staff_action: 'remove',
-        target_user_id: userId
+        staff_relation_id: relationId
       }),
       success: function(res) {
         M.toast({
-          html: 'Staff member removed.',
+          html: 'Staff role removed.',
           classes: 'green'
         });
-        const row = document.getElementById('staff-row-' + userId);
+        const row = document.getElementById('staff-row-' + relationId);
         if (row) row.remove();
       },
       error: function(err) {

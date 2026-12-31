@@ -1802,7 +1802,7 @@ switch ($action) {
         chdir($originalDir);
 
         echo json_encode([
-            'success' => $returnCode === 0,
+            'success' => $returnCode === 0 && preg_match('/^(OK\b|Tests: \d+)/m', implode("\n", $output)) === 1,
             'output' => implode("\n", $output),
             'return_code' => $returnCode,
             'execution_time' => round($executionTime, 3),
@@ -1846,9 +1846,15 @@ switch ($action) {
         $executionTime = microtime(true) - $startTime;
         chdir($originalDir);
 
+        // A test that calls exit() ends PHPUnit early with code 0, so also require its summary line.
+        $text = implode("\n", $output);
+        $completed = (bool)preg_match('/^(OK\b|Tests: \d+)/m', $text);
+
         echo json_encode([
-            'success' => $returnCode === 0,
-            'output' => implode("\n", $output),
+            'success' => $returnCode === 0 && $completed,
+            'skipped' => preg_match('/Skipped: (\d+)/', $text, $match) ? (int)$match[1] : 0,
+            'nothing_verified' => (bool)preg_match('/Assertions: 0\b/', $text),
+            'output' => $text,
             'return_code' => $returnCode,
             'execution_time' => round($executionTime, 3),
             'timestamp' => date('Y-m-d H:i:s')
