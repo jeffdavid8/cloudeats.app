@@ -49,7 +49,7 @@ if ($holodeckMode === '1') {
 }
 if (!defined('SQL_PATH')) {
     // SQL path to /sql
-    define('SQL_PATH', realpath(__DIR__ . '/../../sql'));
+    define('SQL_PATH', realpath(__DIR__ . '/../../sql') ?: '/var/www/storage');
 }
 
 // Set error log location is handled by PHP-FPM container configuration
