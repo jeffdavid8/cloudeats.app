@@ -114,7 +114,7 @@ class AppController
             // redirect to dashboard if already logged in
             if ($this->isUserLoggedIn()) {
                 session_notify('Already logged in', 'info');
-                header('Location: ?neighborhub&p=dashboard', true, 302);
+                header('Location: ?app=neighborhub&p=dashboard', true, 302);
                 exit();
             }
         };
