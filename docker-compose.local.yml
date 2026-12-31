@@ -15,7 +15,6 @@ services:
       - ./local-dev.crt:/etc/ssl/certs/local-dev.crt:ro
       - ./local-dev.key:/etc/ssl/private/local-dev.key:ro
       - ./storage:/var/www/storage
-      - ./sql:/var/www/sql
       - ./secrets/tts-sa-key.json:/tmp/mediabrain-secret-sa-key.json:ro
       - ./secrets/service-account-key.json:/tmp/service-account-key.json:ro
     environment:

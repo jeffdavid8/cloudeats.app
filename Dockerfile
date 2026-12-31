@@ -112,8 +112,11 @@ RUN set -ex; \
 RUN mkdir -p /var/www/storage
 RUN mkdir -p /var/www/storage/data
 RUN mkdir -p /var/www/storage/backups
+RUN mkdir -p /var/www/sql
 COPY ./storage /var/www/storage
+COPY ./sql/schema.sql /var/www/sql/schema.sql
 RUN chown -R www-data:www-data /var/www/storage/data
+RUN chown -R www-data:www-data /var/www/sql
 RUN mkdir -p /var/www/storage/analytics && chown www-data:www-data /var/www/storage/analytics && chmod 700 /var/www/storage/analytics
 
 
