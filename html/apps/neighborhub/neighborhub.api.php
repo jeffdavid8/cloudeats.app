@@ -4354,7 +4354,7 @@ function handle_complete_delivery($request)
   $app->includeModel('order');
   $app->includeModel('courier');
 
-  $vaultApp = App::getInstance('Vault');
+  $vaultApp = App::getInstance('vault');
   $vaultApp->includeModel('vault');
 
   $orderId = isset($request['order_id']) ? intval($request['order_id']) : null;
