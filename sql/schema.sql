@@ -322,7 +322,7 @@ CREATE TABLE neighborhub_couriers (
 CREATE TABLE neighborhub_orders (
     id INT AUTO_INCREMENT PRIMARY KEY,
     order_number VARCHAR(100) UNIQUE NOT NULL,
-    customer_id INT NOT NULL,
+    customer_id INT NULL,
     tracking_token VARCHAR(32),
     merchant_id INT NOT NULL,
     courier_id INT,
@@ -358,8 +358,8 @@ CREATE TABLE neighborhub_orders (
     payment_recorded_by VARCHAR(255),
     meta JSON NOT NULL,
     scheduled_for DATETIME NULL COMMENT 'When customer wants order fulfilled. NULL = ASAP when merchant opens',
-    scheduled_status VARCHAR(20) DEFAULT 'active' CHECK(scheduled_status IN ('active', 'cancelled', 'confirmed')) COMMENT 'active=awaiting confirmation, confirmed=accepted by merchant, cancelled=customer cancelled',
-    scheduled_reason VARCHAR(50) DEFAULT 'merchant_offline' CHECK(scheduled_reason IN ('merchant_offline', 'no_active_menu', 'customer_preference')) COMMENT 'Why order was scheduled',
+    scheduled_status VARCHAR(20) DEFAULT 'active' COMMENT 'active=awaiting confirmation, confirmed=accepted by merchant, cancelled=customer cancelled' CHECK(scheduled_status IN ('active', 'cancelled', 'confirmed')),
+    scheduled_reason VARCHAR(50) DEFAULT 'merchant_offline' COMMENT 'Why order was scheduled' CHECK(scheduled_reason IN ('merchant_offline', 'no_active_menu', 'customer_preference')),
     FOREIGN KEY (merchant_id) REFERENCES neighborhub_merchants(id) ON DELETE CASCADE,
     FOREIGN KEY (courier_id) REFERENCES neighborhub_couriers(id) ON DELETE SET NULL,
     FOREIGN KEY (locked_by_courier_id) REFERENCES neighborhub_couriers(id) ON DELETE SET NULL

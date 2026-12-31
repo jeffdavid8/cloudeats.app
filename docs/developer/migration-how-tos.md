@@ -33,6 +33,12 @@ Administrators can inspect and operate migrations at `/?app=admin&p=migrations`.
 
 The UI uses the same runner and migration files as the CLI. Existing populated databases must use baseline adoption in dependency order; fresh databases can apply the baseline and subsequent migrations. The UI prominently discloses that the verifier does not compare all schema attributes, so an acknowledgement does not replace the required manual comparison. Never use the UI to operate on production until the backup and schema review are complete. Operation outcomes are logged with the actor and a correlation ID.
 
+Migration checksums accept LF/CRLF-only conversions, but still reject other file changes. This does not verify that the database schema matches the recorded history.
+
+The separate Install Database action is destructive: it drops the tables named in `sql/schema.sql`, including users and migration history. It requires a database-name confirmation and a verified-backup acknowledgement, and stops on the first SQL error. MySQL and MariaDB DDL can persist partially after a failure. The installer does **not** reconcile migration history, and the current schema includes columns newer than the strict Neighborhub baseline, so baseline adoption of an installed schema can fail. Do not import data or apply migrations to an installed schema until the schema and migration history have been independently reconciled.
+
+On MariaDB, a fresh migration-only install can also stop at the walk-in POS migration: some MariaDB versions report the baseline's `customer_id` type as `int(11)`, while that migration expects `int`. Resolve that incompatibility before using the migration-only route on MariaDB.
+
 ## Suggested workflow
 
 1. **Capture each app’s current MySQL schema**—tables, columns, indexes, foreign keys, and constraints—and review it against the live database. The current definitions are in `admin.app.php`, `stitch.app.php`, and `neighborhub.app.php`. Don’t copy the `DROP TABLE` statements into migrations.
@@ -71,6 +77,6 @@ The UI uses the same runner and migration files as the CLI. Existing populated d
 
 ## Existing databases need an adoption step
 
-Don’t run the fresh-database baseline against a populated database. The current runner has no “verify this schema and record the baseline as already applied” operation. We need to add that adoption path: compare the existing schema with the expected baseline, stop on mismatches, and record the baseline only after it passes validation. Until then, **do not connect the runner to the current install hooks or run it against production**.
+Don’t run the fresh-database baseline against a populated database. Adoption verifies the baseline as described above; it stops if the checked schema differs, including when extra columns are present. Review and reconcile differences rather than clearing history or bypassing verification.
 
-One important caveat: MySQL may implicitly commit DDL, so a multi-table baseline can be only partly applied if a statement fails. A failed attempt needs schema inspection and repair before retrying. The runner foundation is useful, but baseline adoption and MySQL partial-failure handling should be addressed before rollout.
+MySQL may implicitly commit DDL, so a failed multi-statement migration can be only partly applied. Inspect and repair the schema before retrying.

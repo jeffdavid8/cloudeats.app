@@ -52,7 +52,7 @@ class DatabaseMigrationRunner
                 'applied_at' => $appliedMigration['applied_at'] ?? null,
                 'checksum_matches' => $appliedMigration === null
                     ? null
-                    : hash_equals($appliedMigration['checksum'], $migration['checksum']),
+                    : $this->checksumMatches($appliedMigration['checksum'], $migration),
             ];
         }
 
@@ -97,7 +97,7 @@ class DatabaseMigrationRunner
 
             foreach ($migrations as $id => $migration) {
                 if (isset($applied[$id])) {
-                    if (!hash_equals($applied[$id]['checksum'], $migration['checksum'])) {
+                    if (!$this->checksumMatches($applied[$id]['checksum'], $migration)) {
                         throw new RuntimeException("Applied migration {$this->appName}/{$id} has changed.");
                     }
                     continue;
@@ -111,7 +111,7 @@ class DatabaseMigrationRunner
                     if (!isset($migrations[$appliedId])) {
                         throw new RuntimeException("Applied migration file {$this->appName}/{$appliedId} is missing.");
                     }
-                    if (!hash_equals($appliedMigration['checksum'], $migrations[$appliedId]['checksum'])) {
+                    if (!$this->checksumMatches($appliedMigration['checksum'], $migrations[$appliedId])) {
                         throw new RuntimeException("Applied migration {$this->appName}/{$appliedId} has changed.");
                     }
                 }
@@ -335,7 +335,7 @@ class DatabaseMigrationRunner
             if (!isset($migrations[$id])) {
                 throw new RuntimeException("Applied migration file {$this->appName}/{$id} is missing.");
             }
-            if (!hash_equals($appliedMigration['checksum'], $migrations[$id]['checksum'])) {
+            if (!$this->checksumMatches($appliedMigration['checksum'], $migrations[$id])) {
                 throw new RuntimeException("Applied migration {$this->appName}/{$id} has changed.");
             }
             if (!isset($migrations[$id]['definition']['down'])) {
@@ -495,13 +495,35 @@ class DatabaseMigrationRunner
             }
 
             $id = $matches[1];
+            $contents = file_get_contents($file);
+            if ($contents === false) {
+                throw new RuntimeException("Unable to read migration {$filename}.");
+            }
+            $lfContents = str_replace("\r\n", "\n", $contents);
             $migrations[$id] = [
                 'definition' => $definition,
-                'checksum' => hash_file('sha256', $file),
+                'checksum' => hash('sha256', $contents),
+                'line_ending_checksums' => [
+                    hash('sha256', $lfContents),
+                    hash('sha256', str_replace("\n", "\r\n", $lfContents)),
+                ],
             ];
         }
 
         return $migrations;
+    }
+
+    private function checksumMatches(string $recordedChecksum, array $migration): bool
+    {
+        if (hash_equals($recordedChecksum, $migration['checksum'])) {
+            return true;
+        }
+        foreach ($migration['line_ending_checksums'] as $checksum) {
+            if (hash_equals($recordedChecksum, $checksum)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private function getAppliedMigrations(): array

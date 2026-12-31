@@ -1,110 +1,62 @@
-<?
-// Secure the entry point
+<?php
 if (!defined('MB_RUNNING')) exit;
 
-function init_db($title)
-{
-  echo "<h1>$title</h1>";
-  //$_SESSION['admin_key'] = NULL;
-  //exit();
-  $key = get_var('key', false);
-  if (((!$key) || ($key != $_SESSION['admin_key'])) && (!isset($_SESSION['bypass_admin_key']))) {
-    $key = rand(100000, 999999);
-    $_SESSION['admin_key'] = $key;
-    echo '<a class="btn" href="?app=admin&p=download_db&type=json">Download a Backup of the Database First!</a><br/><br/>';
-    echo '<a class="btn" href="?app=admin&p=install_db&key=' . $key . '">Install Database</a>';
-    die();
-  }
-  $_SESSION['admin_key'] = NULL;
+require_once dirname(__DIR__, 4) . '/includes/classes/DatabaseSchemaInstaller.class.php';
 
-  echo " <br><br><br><br>                                  ( . Y . ) <br><br>";
-  echo 'Here we gooooo!  ------------~~~~~~~';
-}
-
-init_db('INSTALL DATABASE');
 $app = App::getInstance();
+$database = $app->db->query('SELECT DATABASE()')->fetchColumn();
+if (!is_string($database) || $database === '') {
+  throw new RuntimeException('Unable to determine the target database.');
+}
 
-$result = [];
-$log = [];
+$token = $_SESSION['schema_install_token'] ?? null;
+$submittedToken = $_POST['schema_install_token'] ?? null;
+$confirmedDatabase = $_POST['schema_install_database'] ?? null;
+$confirmedBackup = $_POST['schema_install_backup'] ?? null;
 
-// Read and execute schema.sql
+echo '<h1>Install Database</h1>';
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+  $token = bin2hex(random_bytes(32));
+  $_SESSION['schema_install_token'] = $token;
+  echo '<p><strong>Warning: this rebuild drops the tables in the schema, including users, orders, and migration history. Their data will be lost.</strong></p>';
+  echo '<p>Use a separate empty database for reconstruction. The schema installer does not reconcile migration history.</p>';
+  echo '<p><a class="btn" href="?app=admin&amp;p=download_db&amp;type=json">Download a database backup</a></p>';
+  echo '<form method="post" action="?app=admin&amp;p=install_db">';
+  echo '<input type="hidden" name="schema_install_token" value="' . htmlspecialchars($token, ENT_QUOTES, 'UTF-8') . '">';
+  echo '<p>Type the target database name <strong>' . htmlspecialchars($database, ENT_QUOTES, 'UTF-8') . '</strong> to confirm:</p>';
+  echo '<input type="text" name="schema_install_database" required>';
+  echo '<p><label><input type="checkbox" name="schema_install_backup" value="yes" required><span>I have a verified backup and understand this rebuild deletes data.</span></label></p>';
+  echo '<button class="btn red" type="submit">Rebuild Database</button></form>';
+  return;
+}
+
+unset($_SESSION['schema_install_token']);
+if (!is_string($token) || !is_string($submittedToken) || !hash_equals($token, $submittedToken)
+    || !is_string($confirmedDatabase) || $confirmedDatabase !== $database || $confirmedBackup !== 'yes') {
+  http_response_code(400);
+  echo '<p>Confirmation failed. No schema statements were executed.</p>';
+  return;
+}
+
 $schemaFile = SQL_PATH . '/schema.sql';
-if (!file_exists($schemaFile)) {
-  $result['error'] = "Schema file not found: $schemaFile";
-  echo "<pre>";
-  echo htmlspecialchars(json_encode($result, JSON_PRETTY_PRINT));
-  echo "</pre>";
-  exit;
+$schemaSql = is_file($schemaFile) ? file_get_contents($schemaFile) : false;
+if ($schemaSql === false) {
+  http_response_code(500);
+  error_log('Unable to read database schema: ' . $schemaFile);
+  echo '<p>Unable to read the database schema. No schema statements were executed.</p>';
+  return;
 }
 
-$schemaSql = file_get_contents($schemaFile);
-
-// Disable foreign key checks BEFORE executing statements
 try {
-  $app->db->exec('SET FOREIGN_KEY_CHECKS = 0;');
-  $log[] = '✓ Disabled foreign key checks';
-} catch (PDOException $e) {
-  error_log('Failed to disable foreign key checks: ' . $e->getMessage());
-  $log[] = '⚠ Failed to disable foreign key checks: ' . $e->getMessage();
-}
-
-// Split by semicolon and execute each statement
-foreach (explode(';', $schemaSql) as $statement) {
-  $q = trim($statement);
-  
-  // Skip empty statements, comments, and SET FOREIGN_KEY_CHECKS (we already handled it)
-  if (!$q || str_starts_with($q, '--') || str_contains($q, 'SET FOREIGN_KEY_CHECKS')) {
-    continue;
+  $log = DatabaseSchemaInstaller::install($app->db, $schemaSql);
+  echo '<h2>Schema statements completed</h2><pre>';
+  foreach ($log as $line) {
+    echo htmlspecialchars($line, ENT_QUOTES, 'UTF-8') . "\n";
   }
-
-  try {
-    error_log('-----------------------------------------------------');
-    error_log('Running Schema Query');
-    error_log($q);
-    error_log('-----------------------------------------------------');
-    
-    $app->db->exec($q);
-    
-    $log[] = '✓ ' . substr($q, 0, 80) . '...';
-  } catch (PDOException $e) {
-    error_log('-----------------------------------------------------');
-    error_log('ERROR: ' . $e->getMessage());
-    error_log('Query: ' . $q);
-    error_log('-----------------------------------------------------');
-    
-    // For certain errors, log as warning instead of error
-    if (str_contains($e->getMessage(), '3730') || str_contains($e->getMessage(), '1050') || str_contains($e->getMessage(), '1061')) {
-      $log[] = '⚠ SKIPPED: ' . $e->getMessage();
-    } else {
-      $log[] = '✗ ERROR: ' . $e->getMessage();
-      $result['errors'] = isset($result['errors']) ? $result['errors'] . "\n" . $e->getMessage() : $e->getMessage();
-    }
-  }
-}
-
-// Re-enable foreign key checks AFTER all statements
-try {
-  $app->db->exec('SET FOREIGN_KEY_CHECKS = 1;');
-  $log[] = '✓ Re-enabled foreign key checks';
-} catch (PDOException $e) {
-  error_log('Failed to re-enable foreign key checks: ' . $e->getMessage());
-  $log[] = '⚠ Failed to re-enable foreign key checks: ' . $e->getMessage();
-}
-
-$result['schema'] = 'schema.sql executed';
-$result['log'] = $log;
-
-echo "TABLES_CREATED.  <br><br>";
-echo "<h2>Execution Log:</h2>";
-echo "<pre>";
-foreach ($log as $line) {
-  echo htmlspecialchars($line) . "\n";
-}
-echo "</pre>";
-
-if (isset($result['errors'])) {
-  echo "<h2 style='color: red;'>Errors Encountered:</h2>";
-  echo "<pre>";
-  echo htmlspecialchars($result['errors']);
-  echo "</pre>";
+  echo '</pre><p>Migration history has not been reconciled. Do not import data or apply migrations until the schema and migration history have been reviewed.</p>';
+} catch (Throwable $exception) {
+  http_response_code(500);
+  error_log($exception->getMessage());
+  echo '<h2>Database installation failed</h2><p>The database may be partially rebuilt. Stop and inspect it before retrying.</p><pre>'
+    . htmlspecialchars($exception->getMessage(), ENT_QUOTES, 'UTF-8') . '</pre>';
 }

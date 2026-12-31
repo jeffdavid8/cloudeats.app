@@ -86,6 +86,33 @@ class DatabaseMigrationRunnerTest extends TestCase
         $runner->getStatus();
     }
 
+    public function testLineEndingChangesAreAcceptedButContentChangesAreNot(): void
+    {
+        $filename = $this->migrationDirectory . DIRECTORY_SEPARATOR . '20261023160000_create_example.php';
+        $contents = "<?php\nreturn [\n"
+            . "    'up' => static function (PDO \$db): void { \$db->exec('CREATE TABLE example (id INTEGER)'); },\n"
+            . "    'down' => static function (PDO \$db): void { \$db->exec('DROP TABLE example'); },\n"
+            . "];\n";
+        file_put_contents($filename, str_replace("\n", "\r\n", $contents));
+        $runner = $this->createRunner();
+        $runner->migrate();
+
+        file_put_contents($filename, $contents);
+        self::assertTrue($runner->getStatus()[0]['checksum_matches']);
+        self::assertSame([], $runner->migrate());
+        self::assertSame('20261023160000_create_example', $runner->rollbackLast());
+
+        $runner->migrate();
+        file_put_contents($filename, str_replace("\n", "\r\n", $contents));
+        self::assertTrue($runner->getStatus()[0]['checksum_matches']);
+
+        file_put_contents($filename, str_replace('CREATE TABLE example', 'CREATE TABLE changed', $contents));
+        self::assertFalse($runner->inspectStatus()['migrations'][0]['checksum_matches']);
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('has changed');
+        $runner->migrate();
+    }
+
     public function testInspectStatusDoesNotCreateMigrationHistoryTable(): void
     {
         $this->writeMigration(
