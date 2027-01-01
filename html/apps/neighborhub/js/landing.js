@@ -285,7 +285,7 @@ $(document).ready(function () {
       imageWrap.appendChild(image);
     } else {
       imageWrap.classList.add("is-placeholder");
-      imageWrap.textContent = "CE";
+      imageWrap.innerHTML = "<i class='fas fa-store'  style='font-size: 3rem;'></i>";
     }
     if (status.open === true) {
       const imageStatus = document.createElement("span");

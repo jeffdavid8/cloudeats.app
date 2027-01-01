@@ -86,7 +86,7 @@ if (!isset($storeHours['weekly']) || !is_array($storeHours['weekly'])) {
   </div>
 </nav>
 
-<div class="container" style="margin-top: 2rem; margin-bottom: 5rem;">
+<div class="" style="margin-top: 2rem; margin-bottom: 5rem;">
   <input type="hidden" id="merchant_id" value="<?php echo $merchant_id; ?>">
 
   <h1>Store Management
@@ -111,298 +111,300 @@ if (!isset($storeHours['weekly']) || !is_array($storeHours['weekly'])) {
     </div>
   </div>
 
-  <!-- 1. SETTINGS TAB (Populated from DB) -->
-  <div id="settings-tab" class="tab-content active">
-    <form id="settings-form">
+  <div class="container">
+    <!-- 1. SETTINGS TAB (Populated from DB) -->
+    <div id="settings-tab" class="tab-content active">
+      <form id="settings-form">
 
-      <h1>Data</h1>
-      <a href="/?app=neighborhub&p=reports&view=merchant&merchant_id=12" class="btn waves-effect waves-light teal">
-        <i class="material-icons left">file_download</i> Reports &amp; Exports
-      </a>
-      <a href="/?app=neighborhub&p=reports&view=merchant&merchant_id=12" class="btn disabled waves-effect waves-light teal">
-        <i class="material-icons left">file_upload</i> Upload Data
-      </a>
+        <h1>Data</h1>
+        <a href="/?app=neighborhub&p=reports&view=merchant&merchant_id=12" class="btn waves-effect waves-light teal">
+          <i class="material-icons left">file_download</i> Reports &amp; Exports
+        </a>
+        <a href="/?app=neighborhub&p=reports&view=merchant&merchant_id=12" class="btn disabled waves-effect waves-light teal">
+          <i class="material-icons left">file_upload</i> Upload Data
+        </a>
 
-      <h1>Store Settings</h1>
-      <?php
-      $imagePicker = ['id' => 'merchant-profile-image', 'label' => 'Store profile image', 'fallback_label' => 'Keep current profile image', 'fallback_url' => $merchant['image_url'] ?? '', 'gallery' => $merchantGallery];
-      include __DIR__ . '/../../components/merchant_image_picker.php';
-      ?>
-      <div id="merchant-profile-image-status" role="status"></div>
-      <div class="form-group">
-        <label for="business_name">Business Name</label>
-        <input type="text" id="business_name" required value="<?php echo htmlspecialchars($merchant['business_name'] ?? ''); ?>">
-      </div>
-      <div class="form-group">
-        <label for="description">Business Description</label>
-        <textarea id="description" placeholder="Describe your business..."><?php echo htmlspecialchars($merchant['description'] ?? ''); ?></textarea>
-      </div>
-      <div class="form-group">
-        <label for="store_hours">Store Hours</label>
-        <div class="store-hours-editor" data-store-hours-editor data-textarea="store_hours">
-          <textarea id="store_hours" required><?php echo htmlspecialchars(json_encode($storeHours, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)); ?></textarea>
-        </div>
-      </div>
-      <div class="form-group">
-        <label for="address">Address</label>
-        <input type="text" id="address" value="<?php echo htmlspecialchars($merchant['address'] ?? ''); ?>">
-      </div>
-      <div class="form-group">
-        <label for="city">City</label>
-        <input type="text" id="city" value="<?php echo htmlspecialchars($merchant['city'] ?? ''); ?>">
-      </div>
-      <div class="form-group">
-        <label for="state">State</label>
-        <select id="state" name="state">
-          <option value="">Select State</option>
-          <?php
-          $states = [
-            'AL' => 'Alabama',
-            'AK' => 'Alaska',
-            'AZ' => 'Arizona',
-            'AR' => 'Arkansas',
-            'CA' => 'California',
-            'CO' => 'Colorado',
-            'CT' => 'Connecticut',
-            'DE' => 'Delaware',
-            'FL' => 'Florida',
-            'GA' => 'Georgia',
-            'HI' => 'Hawaii',
-            'ID' => 'Idaho',
-            'IL' => 'Illinois',
-            'IN' => 'Indiana',
-            'IA' => 'Iowa',
-            'KS' => 'Kansas',
-            'KY' => 'Kentucky',
-            'LA' => 'Louisiana',
-            'ME' => 'Maine',
-            'MD' => 'Maryland',
-            'MA' => 'Massachusetts',
-            'MI' => 'Michigan',
-            'MN' => 'Minnesota',
-            'MS' => 'Mississippi',
-            'MO' => 'Missouri',
-            'MT' => 'Montana',
-            'NE' => 'Nebraska',
-            'NV' => 'Nevada',
-            'NH' => 'New Hampshire',
-            'NJ' => 'New Jersey',
-            'NM' => 'New Mexico',
-          ];
-          foreach ($states as $code => $name) {
-            echo "<option value=\"$code\"" . ($merchant['state'] === $code ? " selected" : "") . ">$name</option>";
-          }
-          ?>
-        </select>
-      </div>
-
-      <div class="form-group col s12">
-        <label for="zip-code">Zip Code *</label>
-        <input
-          type="text"
-          id="zip-code"
-          name="zip_code"
-          placeholder="12345"
-          value="<?php echo htmlspecialchars($merchant['zip_code']); ?>"
-          required />
-      </div>
-
-      <div class="form-group">
-        <label for="delivery_assignment_mode">Delivery Assignment Mode</label>
-        <select id="delivery_assignment_mode">
-          <option value="auto" <?php echo ($merchant['delivery_assignment_mode'] ?? '') === 'auto' ? 'selected' : ''; ?>>Auto</option>
-          <option value="manual" <?php echo ($merchant['delivery_assignment_mode'] ?? '') === 'manual' ? 'selected' : ''; ?>>Manual</option>
-          <option value="disabled" <?php echo ($merchant['delivery_assignment_mode'] ?? '') === 'disabled' ? 'selected' : ''; ?>>Disabled</option>
-        </select>
-      </div>
-
-      <div class="form-group col s12">
-        <label for="delivery_max_distance">Delivery Distance Threshold</label>
-        <input
-          type="text"
-          id="delivery-max-distance"
-          name="delivery_max_distance"
-          placeholder="7"
-          value="<?php echo htmlspecialchars($merchant['delivery_max_distance']); ?>"
-          required />
-      </div>
-
-      <div class="form-group">
-        <label for="status">Profile Operational Status</label>
-        <select id="status">
-          <option value="active" <?php echo ($merchant['status'] ?? '') === 'active' ? 'selected' : ''; ?>>Active</option>
-          <option value="online" <?php echo ($merchant['status'] ?? '') === 'online' ? 'selected' : ''; ?>>Online</option>
-          <option value="offline" <?php echo ($merchant['status'] ?? '') === 'offline' ? 'selected' : ''; ?>>Offline</option>
-          <option value="paused" <?php echo ($merchant['status'] ?? '') === 'paused' ? 'selected' : ''; ?>>Paused</option>
-        </select>
-      </div>
-      <div class="form-group">
-        <label for="order_accept_timeout_minutes">Auto-cancel unaccepted orders after (minutes)</label>
-        <input
-          type="number"
-          id="order_accept_timeout_minutes"
-          min="0"
-          max="<?= Merchant::MAX_ORDER_ACCEPT_TIMEOUT_MINUTES ?>"
-          step="1"
-          value="<?= Merchant::getOrderAcceptTimeoutMinutes($merchant) ?>" />
-        <p class="grey-text text-darken-1">
-          Orders still waiting on this dashboard after this long are cancelled automatically while the dashboard is open. Scheduled orders are never auto-cancelled. Use 0 to turn this off.
-        </p>
-      </div>
-      <?php if ($canManageSandboxMode): ?>
+        <h1>Store Settings</h1>
+        <?php
+        $imagePicker = ['id' => 'merchant-profile-image', 'label' => 'Store profile image', 'fallback_label' => 'Keep current profile image', 'fallback_url' => $merchant['image_url'] ?? '', 'gallery' => $merchantGallery];
+        include __DIR__ . '/../../components/merchant_image_picker.php';
+        ?>
+        <div id="merchant-profile-image-status" role="status"></div>
         <div class="form-group">
-          <label>
-            <input
-              type="checkbox"
-              id="sandbox_mode"
-              class="filled-in"
-              <?php echo !empty($merchant['sandbox_mode']) ? 'checked' : ''; ?>>
-            <span>Sandbox mode</span>
-          </label>
+          <label for="business_name">Business Name</label>
+          <input type="text" id="business_name" required value="<?php echo htmlspecialchars($merchant['business_name'] ?? ''); ?>">
+        </div>
+        <div class="form-group">
+          <label for="description">Business Description</label>
+          <textarea id="description" placeholder="Describe your business..."><?php echo htmlspecialchars($merchant['description'] ?? ''); ?></textarea>
+        </div>
+        <div class="form-group">
+          <label for="store_hours">Store Hours</label>
+          <div class="store-hours-editor" data-store-hours-editor data-textarea="store_hours">
+            <textarea id="store_hours" required><?php echo htmlspecialchars(json_encode($storeHours, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)); ?></textarea>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="address">Address</label>
+          <input type="text" id="address" value="<?php echo htmlspecialchars($merchant['address'] ?? ''); ?>">
+        </div>
+        <div class="form-group">
+          <label for="city">City</label>
+          <input type="text" id="city" value="<?php echo htmlspecialchars($merchant['city'] ?? ''); ?>">
+        </div>
+        <div class="form-group">
+          <label for="state">State</label>
+          <select id="state" name="state">
+            <option value="">Select State</option>
+            <?php
+            $states = [
+              'AL' => 'Alabama',
+              'AK' => 'Alaska',
+              'AZ' => 'Arizona',
+              'AR' => 'Arkansas',
+              'CA' => 'California',
+              'CO' => 'Colorado',
+              'CT' => 'Connecticut',
+              'DE' => 'Delaware',
+              'FL' => 'Florida',
+              'GA' => 'Georgia',
+              'HI' => 'Hawaii',
+              'ID' => 'Idaho',
+              'IL' => 'Illinois',
+              'IN' => 'Indiana',
+              'IA' => 'Iowa',
+              'KS' => 'Kansas',
+              'KY' => 'Kentucky',
+              'LA' => 'Louisiana',
+              'ME' => 'Maine',
+              'MD' => 'Maryland',
+              'MA' => 'Massachusetts',
+              'MI' => 'Michigan',
+              'MN' => 'Minnesota',
+              'MS' => 'Mississippi',
+              'MO' => 'Missouri',
+              'MT' => 'Montana',
+              'NE' => 'Nebraska',
+              'NV' => 'Nevada',
+              'NH' => 'New Hampshire',
+              'NJ' => 'New Jersey',
+              'NM' => 'New Mexico',
+            ];
+            foreach ($states as $code => $name) {
+              echo "<option value=\"$code\"" . ($merchant['state'] === $code ? " selected" : "") . ">$name</option>";
+            }
+            ?>
+          </select>
+        </div>
+
+        <div class="form-group col s12">
+          <label for="zip-code">Zip Code *</label>
+          <input
+            type="text"
+            id="zip-code"
+            name="zip_code"
+            placeholder="12345"
+            value="<?php echo htmlspecialchars($merchant['zip_code']); ?>"
+            required />
+        </div>
+
+        <div class="form-group">
+          <label for="delivery_assignment_mode">Delivery Assignment Mode</label>
+          <select id="delivery_assignment_mode">
+            <option value="auto" <?php echo ($merchant['delivery_assignment_mode'] ?? '') === 'auto' ? 'selected' : ''; ?>>Auto</option>
+            <option value="manual" <?php echo ($merchant['delivery_assignment_mode'] ?? '') === 'manual' ? 'selected' : ''; ?>>Manual</option>
+            <option value="disabled" <?php echo ($merchant['delivery_assignment_mode'] ?? '') === 'disabled' ? 'selected' : ''; ?>>Disabled</option>
+          </select>
+        </div>
+
+        <div class="form-group col s12">
+          <label for="delivery_max_distance">Delivery Distance Threshold</label>
+          <input
+            type="text"
+            id="delivery-max-distance"
+            name="delivery_max_distance"
+            placeholder="7"
+            value="<?php echo htmlspecialchars($merchant['delivery_max_distance']); ?>"
+            required />
+        </div>
+
+        <div class="form-group">
+          <label for="status">Profile Operational Status</label>
+          <select id="status">
+            <option value="active" <?php echo ($merchant['status'] ?? '') === 'active' ? 'selected' : ''; ?>>Active</option>
+            <option value="online" <?php echo ($merchant['status'] ?? '') === 'online' ? 'selected' : ''; ?>>Online</option>
+            <option value="offline" <?php echo ($merchant['status'] ?? '') === 'offline' ? 'selected' : ''; ?>>Offline</option>
+            <option value="paused" <?php echo ($merchant['status'] ?? '') === 'paused' ? 'selected' : ''; ?>>Paused</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="order_accept_timeout_minutes">Auto-cancel unaccepted orders after (minutes)</label>
+          <input
+            type="number"
+            id="order_accept_timeout_minutes"
+            min="0"
+            max="<?= Merchant::MAX_ORDER_ACCEPT_TIMEOUT_MINUTES ?>"
+            step="1"
+            value="<?= Merchant::getOrderAcceptTimeoutMinutes($merchant) ?>" />
           <p class="grey-text text-darken-1">
-            Orders will skip Stripe and follow normal fulfillment. The checkout total still includes a simulated processing fee, but no payment is collected.
+            Orders still waiting on this dashboard after this long are cancelled automatically while the dashboard is open. Scheduled orders are never auto-cancelled. Use 0 to turn this off.
           </p>
         </div>
-      <?php endif; ?>
-      <button onclick="saveSettings(event)" class="btn waves-effect waves-light">Save Configuration</button>
-    </form>
-  </div>
-
-  <div id="storefront-tab" class="tab-content">
-    <p>
-      <a class="btn blue waves-effect waves-light" href="?view=merchant&merchant_id=<?= (int)$merchant_id ?>&p=storefront_editor">
-        Open visual storefront editor
-      </a>
-    </p>
-    <form id="storefront-designer-form">
-      <div class="form-group">
-        <label for="storefront-theme">Theme</label>
-        <select id="storefront-theme">
-          <option value="default">Default</option>
-          <option value="pizza-king">Nova One</option>
-          <option value="bakery">Bakery</option>
-          <option value="diner">Diner</option>
-          <option value="star-trek">Nebula UI</option>
-          <option value="titan-ds">Titan DS</option>
-        </select>
-      </div>
-      <div class="form-group">
-        <label for="storefront-layout">Hero Layout</label>
-        <select id="storefront-layout">
-          <option value="hero-centered">Centered hero</option>
-          <option value="hero-full">Full hero</option>
-          <option value="hero-split">Split hero</option>
-          <option value="hero-minimal">Minimal hero</option>
-        </select>
-      </div>
-      <div class="form-group">
-        <label for="storefront-logo-style">Logo style</label>
-        <select id="storefront-logo-style">
-          <option value="default">Default (existing style)</option>
-          <option value="original">Original / transparent</option>
-          <option value="circle">Circle</option>
-          <option value="rectangle">Rectangle</option>
-        </select>
-      </div>
-      <div class="form-group">
-        <label for="storefront-primary-color">Primary color</label>
-        <input type="color" id="storefront-primary-color" value="#4f46e5">
-      </div>
-      <div class="form-group">
-        <label>Visible sections</label>
-        <p><label><input type="checkbox" class="filled-in storefront-visibility" data-key="search" checked><span>Product search</span></label></p>
-        <p><label><input type="checkbox" class="filled-in storefront-visibility" data-key="contact" checked><span>Contact information</span></label></p>
-        <p><label><input type="checkbox" class="filled-in storefront-visibility" data-key="categories" checked><span>Menu categories</span></label></p>
-        <p><label><input type="checkbox" class="filled-in storefront-visibility" data-key="operational_status" checked><span>Open/closed status</span></label></p>
-      </div>
-      <div class="form-group">
-        <label>Promotional blocks</label>
-        <div id="storefront-blocks"></div>
-        <div style="display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap;">
-          <div style="min-width:220px; flex:1;">
-            <label for="storefront-block-type">Block type</label>
-            <select id="storefront-block-type">
-              <option value="announcement">Announcement</option>
-              <option value="featured_product">Featured product</option>
-              <option value="image_text">Image and text</option>
-              <option value="call_to_action">Call to action</option>
-              <option value="store_information">Store information</option>
-            </select>
+        <?php if ($canManageSandboxMode): ?>
+          <div class="form-group">
+            <label>
+              <input
+                type="checkbox"
+                id="sandbox_mode"
+                class="filled-in"
+                <?php echo !empty($merchant['sandbox_mode']) ? 'checked' : ''; ?>>
+              <span>Sandbox mode</span>
+            </label>
+            <p class="grey-text text-darken-1">
+              Orders will skip Stripe and follow normal fulfillment. The checkout total still includes a simulated processing fee, but no payment is collected.
+            </p>
           </div>
-          <button type="button" class="btn-small btn-flat" id="storefront-add-block">Add block</button>
-        </div>
-      </div>
-      <button type="button" class="btn waves-effect waves-light" id="storefront-save-draft">Save Draft</button>
-      <button type="button" class="btn blue waves-effect waves-light" id="storefront-preview">Preview Draft</button>
-      <button type="button" class="btn green waves-effect waves-light" id="storefront-publish">Publish</button>
-      <button type="button" class="btn-flat waves-effect" id="storefront-revert">Revert Draft</button>
-      <p class="grey-text text-darken-1">Changes remain private until published. Promotional blocks use predefined, accessible layouts.</p>
-    </form>
-  </div>
-
-  <!-- 2. STAFF TAB (Populated from DB) -->
-  <div id="staff-tab" class="tab-content">
-    <h3>Add Team Member</h3>
-    <form id="add-staff-form" onsubmit="addStaff(event)" class="flex-end-row">
-      <div class="form-group" style="flex: 2; margin: 0;">
-        <label for="target_email">Employee Email Address</label>
-        <input type="email" id="target_email" required placeholder="e.g. employee@example.com">
-      </div>
-      <div class="form-group" style="flex: 1; margin: 0;">
-        <label for="staff_role">System Role</label>
-        <select id="staff_role">
-          <option value="staff">Staff Member</option>
-          <option value="delivery">Delivery Driver</option>
-          <option value="screen">Screen Admin</option>
-          <option value="owner">Co-Owner</option>
-        </select>
-      </div>
-      <button class="btn waves-effect waves-light">Link Member</button>
-    </form>
-    <p class="grey-text text-darken-1">The Delivery Driver staff role does not create a courier profile. A platform administrator must provision that separately.</p>
-
-    <h3>Active Team Roster</h3>
-    <table class="striped responded">
-      <thead>
-        <tr>
-          <th>Name / Email</th>
-          <th>Role</th>
-          <th>Actions</th>
-        </tr>
-      </thead>
-      <tbody id="staff-table-body">
-        <?php if (empty($staff_roster)): ?>
-          <tr id="no-staff-row">
-            <td colspan="3" class="center-align grey-text">No linked team members found.</td>
-          </tr>
-        <?php else: ?>
-          <?php foreach ($staff_roster as $row): ?>
-            <tr id="staff-row-<?php echo (int)$row['id']; ?>">
-              <td>
-                <strong><?php echo htmlspecialchars($row['username'] ?: 'Unnamed User'); ?></strong><br>
-                <span class="grey-text text-darken-1" style="font-size: 0.85rem;"><?php echo htmlspecialchars($row['email']); ?></span>
-              </td>
-              <td>
-                <span style="background: #e0e7ff; color: var(--primary); padding: 0.25rem 0.5rem; border-radius: 4px; font-size: 0.8rem; font-weight: 600;">
-                  <?php echo htmlspecialchars($row['staff_role']); ?>
-                </span>
-              </td>
-              <td>
-                <button class="btn btn-danger waves-effect waves-light" style="padding: 0 0.8rem; font-size: 0.85rem;" onclick="removeStaff(<?php echo (int)$row['id']; ?>)">
-                  Remove
-                </button>
-              </td>
-            </tr>
-          <?php endforeach; ?>
         <?php endif; ?>
-      </tbody>
-    </table>
-  </div>
-  <div id="assets-tab" class="tab-content">
-    <?php
-    $asset_merchant_id = (int)$merchant_id;
-    include __DIR__ . '/../../components/merchant_asset_manager.php';
-    ?>
+        <button onclick="saveSettings(event)" class="btn waves-effect waves-light">Save Configuration</button>
+      </form>
+    </div>
+
+    <div id="storefront-tab" class="tab-content">
+      <p>
+        <a class="btn blue waves-effect waves-light" href="?view=merchant&merchant_id=<?= (int)$merchant_id ?>&p=storefront_editor">
+          Open visual storefront editor
+        </a>
+      </p>
+      <form id="storefront-designer-form">
+        <div class="form-group">
+          <label for="storefront-theme">Theme</label>
+          <select id="storefront-theme">
+            <option value="default">Default</option>
+            <option value="pizza-king">Nova One</option>
+            <option value="bakery">Bakery</option>
+            <option value="diner">Diner</option>
+            <option value="star-trek">Nebula UI</option>
+            <option value="titan-ds">Titan DS</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="storefront-layout">Hero Layout</label>
+          <select id="storefront-layout">
+            <option value="hero-centered">Centered hero</option>
+            <option value="hero-full">Full hero</option>
+            <option value="hero-split">Split hero</option>
+            <option value="hero-minimal">Minimal hero</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="storefront-logo-style">Logo style</label>
+          <select id="storefront-logo-style">
+            <option value="default">Default (existing style)</option>
+            <option value="original">Original / transparent</option>
+            <option value="circle">Circle</option>
+            <option value="rectangle">Rectangle</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="storefront-primary-color">Primary color</label>
+          <input type="color" id="storefront-primary-color" value="#4f46e5">
+        </div>
+        <div class="form-group">
+          <label>Visible sections</label>
+          <p><label><input type="checkbox" class="filled-in storefront-visibility" data-key="search" checked><span>Product search</span></label></p>
+          <p><label><input type="checkbox" class="filled-in storefront-visibility" data-key="contact" checked><span>Contact information</span></label></p>
+          <p><label><input type="checkbox" class="filled-in storefront-visibility" data-key="categories" checked><span>Menu categories</span></label></p>
+          <p><label><input type="checkbox" class="filled-in storefront-visibility" data-key="operational_status" checked><span>Open/closed status</span></label></p>
+        </div>
+        <div class="form-group">
+          <label>Promotional blocks</label>
+          <div id="storefront-blocks"></div>
+          <div style="display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap;">
+            <div style="min-width:220px; flex:1;">
+              <label for="storefront-block-type">Block type</label>
+              <select id="storefront-block-type">
+                <option value="announcement">Announcement</option>
+                <option value="featured_product">Featured product</option>
+                <option value="image_text">Image and text</option>
+                <option value="call_to_action">Call to action</option>
+                <option value="store_information">Store information</option>
+              </select>
+            </div>
+            <button type="button" class="btn-small btn-flat" id="storefront-add-block">Add block</button>
+          </div>
+        </div>
+        <button type="button" class="btn waves-effect waves-light" id="storefront-save-draft">Save Draft</button>
+        <button type="button" class="btn blue waves-effect waves-light" id="storefront-preview">Preview Draft</button>
+        <button type="button" class="btn green waves-effect waves-light" id="storefront-publish">Publish</button>
+        <button type="button" class="btn-flat waves-effect" id="storefront-revert">Revert Draft</button>
+        <p class="grey-text text-darken-1">Changes remain private until published. Promotional blocks use predefined, accessible layouts.</p>
+      </form>
+    </div>
+
+    <!-- 2. STAFF TAB (Populated from DB) -->
+    <div id="staff-tab" class="tab-content">
+      <h3>Add Team Member</h3>
+      <form id="add-staff-form" onsubmit="addStaff(event)" class="flex-end-row">
+        <div class="form-group" style="flex: 2; margin: 0;">
+          <label for="target_email">Employee Email Address</label>
+          <input type="email" id="target_email" required placeholder="e.g. employee@example.com">
+        </div>
+        <div class="form-group" style="flex: 1; margin: 0;">
+          <label for="staff_role">System Role</label>
+          <select id="staff_role">
+            <option value="staff">Staff Member</option>
+            <option value="delivery">Delivery Driver</option>
+            <option value="screen">Screen Admin</option>
+            <option value="owner">Co-Owner</option>
+          </select>
+        </div>
+        <button class="btn waves-effect waves-light">Link Member</button>
+      </form>
+      <p class="grey-text text-darken-1">The Delivery Driver staff role does not create a courier profile. A platform administrator must provision that separately.</p>
+
+      <h3>Active Team Roster</h3>
+      <table class="striped responded">
+        <thead>
+          <tr>
+            <th>Name / Email</th>
+            <th>Role</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="staff-table-body">
+          <?php if (empty($staff_roster)): ?>
+            <tr id="no-staff-row">
+              <td colspan="3" class="center-align grey-text">No linked team members found.</td>
+            </tr>
+          <?php else: ?>
+            <?php foreach ($staff_roster as $row): ?>
+              <tr id="staff-row-<?php echo (int)$row['id']; ?>">
+                <td>
+                  <strong><?php echo htmlspecialchars($row['username'] ?: 'Unnamed User'); ?></strong><br>
+                  <span class="grey-text text-darken-1" style="font-size: 0.85rem;"><?php echo htmlspecialchars($row['email']); ?></span>
+                </td>
+                <td>
+                  <span style="background: #e0e7ff; color: var(--primary); padding: 0.25rem 0.5rem; border-radius: 4px; font-size: 0.8rem; font-weight: 600;">
+                    <?php echo htmlspecialchars($row['staff_role']); ?>
+                  </span>
+                </td>
+                <td>
+                  <button class="btn btn-danger waves-effect waves-light" style="padding: 0 0.8rem; font-size: 0.85rem;" onclick="removeStaff(<?php echo (int)$row['id']; ?>)">
+                    Remove
+                  </button>
+                </td>
+              </tr>
+            <?php endforeach; ?>
+          <?php endif; ?>
+        </tbody>
+      </table>
+    </div>
+    <div id="assets-tab" class="tab-content">
+      <?php
+      $asset_merchant_id = (int)$merchant_id;
+      include __DIR__ . '/../../components/merchant_asset_manager.php';
+      ?>
+    </div>
   </div>
 </div>
 

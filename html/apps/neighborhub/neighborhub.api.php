@@ -714,6 +714,20 @@ try {
       //error_log(print_r($request, true)); 
       // 1. Isolate the transmitted basket object state wrapper
       $app = App::getInstance('neighborhub');
+      $recaptchaToken = trim((string)($request['recaptcha_token'] ?? ''));
+      if (!empty($app->config['recaptcha_secret_key'])) {
+        if ($recaptchaToken === '') {
+          send_json_response(['success' => false, 'error' => 'Please complete the checkout anti-abuse check and try again.'], 400);
+        }
+        try {
+          if (!verify_neighborhub_recaptcha($recaptchaToken, $app, 'neighborhub_checkout')) {
+            send_json_response(['success' => false, 'error' => 'The checkout anti-abuse check did not pass. Please try again.'], 400);
+          }
+        } catch (RuntimeException $e) {
+          error_log('NeighborHub checkout reCAPTCHA verification error: ' . $e->getMessage());
+          send_json_response(['success' => false, 'error' => 'The checkout security check is temporarily unavailable. Please try again.'], 503);
+        }
+      }
       $app->includeModel('merchant');
       $app->includeModel('customer');
       $app->includeModel('order');
@@ -2693,7 +2707,7 @@ function ensure_registration_tables(PDO $db)
   );
 }
 
-function verify_neighborhub_recaptcha(string $token, App $app): bool
+function verify_neighborhub_recaptcha(string $token, App $app, string $expectedAction = 'neighborhub_signup'): bool
 {
   $curl = curl_init();
   if ($curl === false) {
@@ -2732,7 +2746,7 @@ function verify_neighborhub_recaptcha(string $token, App $app): bool
     );
     $failureReasons[] = 'google_rejected:' . implode(',', $errorCodes);
   } else {
-    if (($result['action'] ?? '') !== 'neighborhub_signup') {
+    if (($result['action'] ?? '') !== $expectedAction) {
       $failureReasons[] = 'action_mismatch';
     }
     if ((float)($result['score'] ?? 0) < $app->config['recaptcha_min_score']) {
@@ -2744,7 +2758,7 @@ function verify_neighborhub_recaptcha(string $token, App $app): bool
   }
 
   if ($failureReasons) {
-    error_log('NeighborHub reCAPTCHA rejected signup: ' . implode(';', $failureReasons));
+    error_log('NeighborHub reCAPTCHA rejected ' . $expectedAction . ': ' . implode(';', $failureReasons));
     return false;
   }
 

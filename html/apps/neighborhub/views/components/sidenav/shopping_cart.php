@@ -190,7 +190,7 @@ if (!isset($merchant->stripe_flat_fee)) {
         Sandbox order: no payment will be collected. The simulated processing fee remains in the total.
       </p>
     <?php endif; ?>
-    <button id="nh-checkout-stripe-btn" class="btn btn-large teal accent-4 waves-effect waves-light" style="width: 100%; font-weight: 600; border-radius: 4px;">
+    <button id="nh-checkout-stripe-btn" class="btn btn-large teal accent-4 waves-effect waves-light" style="width: 100%; font-weight: 600; border-radius: 4px;" data-recaptcha-site-key="<?= htmlspecialchars($this->config['recaptcha_site_key'] ?? '', ENT_QUOTES, 'UTF-8') ?>">
       <?php if (!empty($merchant->sandbox_mode)): ?>
         Place Sandbox Order <i class="fas fa-flask right"></i>
       <?php else: ?>
@@ -795,71 +795,101 @@ if (!isset($merchant->stripe_flat_fee)) {
 
       loading(1);
 
-      // Build out combined parameters payload object dictionary
-      const checkoutOptions = {
-        merchant_id: NHCart.activeMerchantId,
-        basket: currentCartState,
-        totals: NHCart.getTotals(),
-        delivery: isDeliveryRequested,
-        customer_phone: customerPhone,
-        delivery_notes: deliveryNotes.trim(),
-        delivery_address: deliveryAddress.trim(),
-        notes: $('#nh-cart-notes-input').val().trim(),
-        delivery_lat: latVal,
-        delivery_lon: lngVal,
-        distanceIneligibleMerchants: NHCart.distanceIneligibleMerchants,
-        cancel_url: window.location.href,
-        return_url: nh.cart.checkoutReturnUrl,
-        // 🌟 NEW: Add scheduling preference
-        scheduling_preference: NHCart.OrderScheduler.enabled ? NHCart.OrderScheduler.getSchedulingPreference() : 'asap'
+      const submitCheckout = (recaptchaToken) => {
+        const checkoutOptions = {
+          merchant_id: NHCart.activeMerchantId,
+          basket: currentCartState,
+          totals: NHCart.getTotals(),
+          delivery: isDeliveryRequested,
+          customer_phone: customerPhone,
+          delivery_notes: deliveryNotes.trim(),
+          delivery_address: deliveryAddress.trim(),
+          notes: $('#nh-cart-notes-input').val().trim(),
+          delivery_lat: latVal,
+          delivery_lon: lngVal,
+          distanceIneligibleMerchants: NHCart.distanceIneligibleMerchants,
+          cancel_url: window.location.href,
+          return_url: nh.cart.checkoutReturnUrl,
+          recaptcha_token: recaptchaToken || '',
+          scheduling_preference: NHCart.OrderScheduler.enabled ? NHCart.OrderScheduler.getSchedulingPreference() : 'asap'
+        };
+
+        mb.ajax({
+          url: '?api=neighborhub&action=create_checkout_session',
+          method: 'POST',
+          data: JSON.stringify(checkoutOptions),
+          success: function(response) {
+            if (response && response.success && response.checkout_url) {
+              window.location.href = response.checkout_url;
+            } else {
+              loading(0);
+              M.toast({
+                html: 'Error: ' + (response.error || 'Failed to initialize session.')
+              });
+              $('#nh-checkout-stripe-btn').removeClass('disabled').html(<?= json_encode($checkoutButtonHtml) ?>);
+            }
+          },
+          error: function(xhr) {
+            loading(0);
+            $('#nh-checkout-stripe-btn').removeClass('disabled').html(<?= json_encode($checkoutButtonHtml) ?>);
+            const response = (xhr && xhr.responseJSON) ? xhr.responseJSON : {};
+            const message = response.error || 'Network connection failure across payment channels.';
+            M.toast({
+              html: $('<span>').text(message).html(),
+              classes: 'red',
+              displayLength: 8000
+            });
+            if (xhr && xhr.status === 409 && NHCart.activeMerchantId) {
+              mb.ajax({
+                url: '?api=neighborhub&action=get_merchant_operational_status',
+                method: 'POST',
+                data: JSON.stringify({
+                  merchant_id: NHCart.activeMerchantId
+                }),
+              }, function(statusResponse) {
+                if (statusResponse && statusResponse.success) {
+                  NHCart.OrderScheduler.init(
+                    statusResponse.data.status !== 'open',
+                    statusResponse.data.can_schedule || false,
+                    statusResponse.data.reopen_time || ''
+                  );
+                }
+              });
+            }
+          }
+        });
       };
 
-      mb.ajax({
-        url: '?api=neighborhub&action=create_checkout_session',
-        method: 'POST',
-        data: JSON.stringify(checkoutOptions),
-        success: function(response) {
-          if (response && response.success && response.checkout_url) {
-
-            window.location.href = response.checkout_url;
-
-          } else {
-            M.toast({
-              html: 'Error: ' + (response.error || 'Failed to initialize session.')
-            });
+      const checkoutButton = document.getElementById('nh-checkout-stripe-btn');
+      const siteKey = checkoutButton ? checkoutButton.getAttribute('data-recaptcha-site-key') : '';
+      if (!siteKey) {
+        submitCheckout('');
+        return;
+      }
+      if (!window.grecaptcha || typeof window.grecaptcha.ready !== 'function' || typeof window.grecaptcha.execute !== 'function') {
+        loading(0);
+        $('#nh-checkout-stripe-btn').removeClass('disabled').html(<?= json_encode($checkoutButtonHtml) ?>);
+        M.toast({
+          html: 'Checkout verification is temporarily unavailable. Please try again later.',
+          classes: 'red',
+          displayLength: 8000
+        });
+        return;
+      }
+      window.grecaptcha.ready(function() {
+        window.grecaptcha.execute(siteKey, { action: 'neighborhub_checkout' })
+          .then(function(recaptchaToken) {
+            submitCheckout(recaptchaToken);
+          })
+          .catch(function() {
+            loading(0);
             $('#nh-checkout-stripe-btn').removeClass('disabled').html(<?= json_encode($checkoutButtonHtml) ?>);
-          }
-        },
-        error: function(xhr) {
-          loading(0);
-          $('#nh-checkout-stripe-btn').removeClass('disabled').html(<?= json_encode($checkoutButtonHtml) ?>);
-          const response = (xhr && xhr.responseJSON) ? xhr.responseJSON : {};
-          const message = response.error || 'Network connection failure across payment channels.';
-          M.toast({
-            html: $('<span>').text(message).html(),
-            classes: 'red',
-            displayLength: 8000
-          });
-          $('#nh-checkout-stripe-btn').removeClass('disabled').html(<?= json_encode($checkoutButtonHtml) ?>);
-          if (xhr && xhr.status === 409 && NHCart.activeMerchantId) {
-            // The merchant may have closed since the page loaded; refresh the scheduler state
-            mb.ajax({
-              url: '?api=neighborhub&action=get_merchant_operational_status',
-              method: 'POST',
-              data: JSON.stringify({
-                merchant_id: NHCart.activeMerchantId
-              }),
-            }, function(statusResponse) {
-              if (statusResponse && statusResponse.success) {
-                NHCart.OrderScheduler.init(
-                  statusResponse.data.status !== 'open',
-                  statusResponse.data.can_schedule || false,
-                  statusResponse.data.reopen_time || ''
-                );
-              }
+            M.toast({
+              html: 'Checkout verification failed. Please try again.',
+              classes: 'red',
+              displayLength: 8000
             });
-          }
-        }
+          });
       });
     });
 
