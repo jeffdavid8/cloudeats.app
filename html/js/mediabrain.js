@@ -329,22 +329,18 @@ mb.process = function (data) {
 };
 
 mb.ajax = function (options, callback) {
+  var self = this; // Keep reference to `mb` inside callbacks
   var isExternal =
     options.url.indexOf("http") === 0 &&
     options.url.indexOf(window.location.hostname) === -1;
+
   var defaults = {
     headers: {
-      Authorization: "Bearer " + this.csrf_token,
-      "X-CSRF-TOKEN": this.csrf_token,
+      Authorization: "Bearer " + self.csrf_token,
+      "X-CSRF-TOKEN": self.csrf_token,
       "X-Requested-With": "XMLHttpRequest",
       "Content-Type": "application/json",
       Accept: "application/json",
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-      "Access-Control-Allow-Headers":
-        "Origin, X-Requested-With, Content-Type, Accept, Authorization",
-      "Access-Control-Allow-Credentials": "true",
-      "Access-Control-Max-Age": "86400",
     },
     statusCode: {
       401: function () {
@@ -355,6 +351,50 @@ mb.ajax = function (options, callback) {
         window.location.href =
           "/?p=login&return=" +
           encodeURIComponent(window.location.pathname + window.location.search);
+      },
+      419: function (jqxhr) {
+        // Prevent infinite retry loops if the server keeps returning 419
+        if (options._csrfRetried) {
+          console.error("CSRF token refresh failed after retry.");
+          return;
+        }
+
+        var response = jqxhr.responseJSON;
+        if (!response && jqxhr.responseText) {
+          try {
+            response = JSON.parse(jqxhr.responseText);
+          } catch (e) {}
+        }
+
+        if (response && response.new_csrf_token) {
+          // 1. Update mb.csrf_token and any DOM elements storing the token
+          self.csrf_token = response.new_csrf_token;
+          $('meta[name="csrf-token"]').attr("content", response.new_csrf_token);
+          $('input[name="csrf_token"]').val(response.new_csrf_token);
+
+          // 2. Clone original options, mark as retried, and update token in payload if present
+          var retryOptions = $.extend(true, {}, options, { _csrfRetried: true });
+
+          if (typeof retryOptions.data === "string") {
+            // Handle URL-encoded or JSON string bodies containing csrf_token
+            retryOptions.data = retryOptions.data.replace(
+              /(csrf_token=)[^&]*/,
+              "$1" + encodeURIComponent(response.new_csrf_token)
+            );
+          } else if (
+            retryOptions.data &&
+            typeof retryOptions.data === "object" &&
+            !(retryOptions.data instanceof FormData) &&
+            "csrf_token" in retryOptions.data
+          ) {
+            retryOptions.data.csrf_token = response.new_csrf_token;
+          } else if (retryOptions.data instanceof FormData && retryOptions.data.has("csrf_token")) {
+            retryOptions.data.set("csrf_token", response.new_csrf_token);
+          }
+
+          // 3. Silently re-run the request with the fresh token
+          return self.ajax(retryOptions, callback);
+        }
       },
       500: function (jqxhr, textStatus, errorThrown) {
         console.log(
@@ -367,7 +407,7 @@ mb.ajax = function (options, callback) {
             jqxhr.responseText +
             "<br/>" +
             " error thrown: " +
-            errorThrown,
+            errorThrown
         );
       },
     },
@@ -385,6 +425,7 @@ mb.ajax = function (options, callback) {
   if (typeof callback === "function") {
     settings.success = callback;
   }
+
   return $.ajax(settings);
 };
 

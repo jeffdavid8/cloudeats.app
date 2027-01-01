@@ -37,19 +37,32 @@ MaintenanceMode::enforce();
 
 use MediaBrain\Services\AnalyticsService;
 
-$isMerchantStatusRefresh = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET'
-    && ($_GET['api'] ?? '') === 'neighborhub'
-    && ($_GET['action'] ?? '') === 'get_merchant_operational_status';
-if (!$isMerchantStatusRefresh) {
-    // Track page view for analytics (after session started, before API routing)
+$blacklistEndpoints = [
+    'get_merchant_operational_status',
+    'list_customer_orders',
+    'get_system_state',
+    'get_pending_orders',
+    'get_notifications'
+];
+
+$requestMethod = strtoupper($_SERVER['REQUEST_METHOD'] ?? '');
+$api = strtolower(trim($_GET['api'] ?? ''));
+$action = strtolower(trim($_GET['action'] ?? ''));
+
+$isStatusRefresh = (
+    $api === 'neighborhub' &&
+    in_array($action, $blacklistEndpoints, true)
+);
+
+if (!$isStatusRefresh) {
     try {
         $analytics = AnalyticsService::getInstance();
         $analytics->trackPageView();
-    } catch (Exception $e) {
-        // Silently fail if analytics tracking encounters errors
-        error_log("Analytics tracking error: " . $e->getMessage());
+    } catch (\Throwable $e) { // \Throwable catches both Exceptions and PHP Errors
+        error_log('Analytics tracking error: ' . $e->getMessage());
     }
 }
+
 
 // Handle API requests first (before any app initialization)
 $api_app = get_var('api');
@@ -78,17 +91,24 @@ if (!empty($api_app)) {
         $auth = App::getInstance($api_app)->getAuthManager();
 
         if (validate_csrf_request()) {
-            // CSRF token is valid
-            // Include and execute the API file
             include $api_file;
             exit;
         } else {
-            //error_log("TTS CSRF Warning - Token validation failed: received='" . $csrf_token . "', session='" . ($_SESSION['csrf_token'] ?? 'NULL') . "'");
-            if (empty($csrf_token)) {
-                http_response_code(403);
-                echo json_encode(array('success' => false, 'error' => 'CSRF token required'));
-                return;
+            // Generate a fresh token if one isn't in the new container's session yet
+            if (empty($_SESSION['csrf_token'])) {
+                $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
             }
+
+            // Use 419 (or 200) instead of 403 so global 401/403 login redirects don't fire
+            http_response_code(419);
+            header('Content-Type: application/json');
+            echo json_encode([
+                'success' => false,
+                'error' => empty($csrf_token) ? 'CSRF token required' : 'CSRF token expired',
+                'code' => 'CSRF_MISMATCH',
+                'new_csrf_token' => $_SESSION['csrf_token']
+            ]);
+            exit; // Use exit instead of return so the rest of the page doesn't render
         }
     } else if ($api_app === 'mediabrain') {
         include 'api.php';
