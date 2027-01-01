@@ -149,8 +149,9 @@ if (!empty($_SESSION['login_error'])) {
         box-shadow: 0 1px 0 0 #667eea !important;
     }
 
-    .btn-login {
+    #loginForm button[type="submit"] {
         background-image: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        color: white;
         width: 100%;
         margin-top: 20px;
     }

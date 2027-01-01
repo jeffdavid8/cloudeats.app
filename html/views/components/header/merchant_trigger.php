@@ -30,6 +30,7 @@ if (!empty($merchant->id) && isset($db)) {
          <?php elseif ($this->get('view') === 'merchant'): ?>
             <a href="?app=neighborhub&amp;view=merchant&amp;p=dashboard&amp;merchant_id=<?= (int)$merchant->id ?>" class="header-merchant-action" aria-label="Merchant dashboard for <?= htmlspecialchars($merchant->business_name ?? 'Merchant', ENT_QUOTES, 'UTF-8') ?>" style="position: relative;">
             <?php else: ?>
+               <span class="hide-on-med-and-down"><?= $merchant_name ?></span>
                <a href="?app=neighborhub&amp;view=customer&amp;p=merchant_products&amp;merchant_id=<?= (int)$merchant->id ?>" class="header-merchant-action scroll-to-top-link" aria-label="Return to top of <?= htmlspecialchars($merchant->business_name ?? 'merchant', ENT_QUOTES, 'UTF-8') ?>" style="position: relative;">
                <?php endif; ?>
                <?php if (!empty($merchant->image_url)): ?>
