@@ -123,6 +123,7 @@ test('store settings save the selected profile image only on submit', async ({ p
   await page.addScriptTag({ path: path.resolve('html/apps/neighborhub/js/merchant-image-picker.js') });
   await page.evaluate(() => {
     (window as any).requests = [];
+    (window as any).loading = () => {};
     (window as any).mb = { ajax: (options: any) => { (window as any).requests.push(options); } };
   });
   await page.addScriptTag({ content: script });

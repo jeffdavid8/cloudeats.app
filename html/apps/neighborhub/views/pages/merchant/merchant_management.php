@@ -76,6 +76,16 @@ if (!isset($storeHours['weekly']) || !is_array($storeHours['weekly'])) {
     align-items: flex-end;
     margin-bottom: 2rem;
   }
+
+  #merchant-data-transfer .modal-content {
+    width: min(100%, 800px);
+  }
+
+  #merchant-data-transfer .merchant-data-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
 </style>
 <nav class="clean-nav breadcrumb-nav">
   <div class="">
@@ -114,16 +124,15 @@ if (!isset($storeHours['weekly']) || !is_array($storeHours['weekly'])) {
   <div class="container">
     <!-- 1. SETTINGS TAB (Populated from DB) -->
     <div id="settings-tab" class="tab-content active">
+      <section aria-labelledby="merchant-data-section-heading">
+        <h1 id="merchant-data-section-heading">Data</h1>
+        <button type="button" class="btn waves-effect waves-light" id="merchant-data-open">Import / Export Data</button>
+        <a href="/?app=neighborhub&p=reports&view=merchant&merchant_id=<?= (int)$merchant_id ?>" class="btn waves-effect waves-light teal">
+          <i class="material-icons left">assessment</i> Reports &amp; Exports
+        </a>
+      </section>
+
       <form id="settings-form">
-
-        <h1>Data</h1>
-        <a href="/?app=neighborhub&p=reports&view=merchant&merchant_id=12" class="btn waves-effect waves-light teal">
-          <i class="material-icons left">file_download</i> Reports &amp; Exports
-        </a>
-        <a href="/?app=neighborhub&p=reports&view=merchant&merchant_id=12" class="btn disabled waves-effect waves-light teal">
-          <i class="material-icons left">file_upload</i> Upload Data
-        </a>
-
         <h1>Store Settings</h1>
         <?php
         $imagePicker = ['id' => 'merchant-profile-image', 'label' => 'Store profile image', 'fallback_label' => 'Keep current profile image', 'fallback_url' => $merchant['image_url'] ?? '', 'gallery' => $merchantGallery];
@@ -408,9 +417,37 @@ if (!isset($storeHours['weekly']) || !is_array($storeHours['weekly'])) {
   </div>
 </div>
 
+<section id="merchant-data-transfer" class="modal mb-modal-fixed" role="dialog" aria-modal="true" aria-labelledby="merchant-data-heading">
+  <div class="modal-content">
+    <h1 id="merchant-data-heading">Import / Export Data</h1>
+    <p>Select the sections to export or import. Only merchant owners and platform administrators can transfer data.</p>
+    <p><label><input type="checkbox" class="filled-in merchant-data-section" value="general" checked><span>General store information</span></label></p>
+    <p><label><input type="checkbox" class="filled-in merchant-data-section" value="storefront" checked><span>Storefront designer draft and images</span></label></p>
+    <p><label><input type="checkbox" class="filled-in merchant-data-section" value="menu" checked><span>Products, menus and categories</span></label></p>
+    <p>General information includes hours, location and delivery settings. Payment settings, credentials, sandbox mode, staff, customers and orders are not transferred. Custom product metadata is included; review it for sensitive information before sharing. Image URLs remain shared with the source environment.</p>
+    <button type="button" class="btn teal" id="merchant-data-export">Download selected data</button>
+    <div class="form-group" style="margin-top: 1.5rem;">
+      <label for="merchant-data-file">Import a merchant JSON file</label>
+      <input type="file" id="merchant-data-file" accept=".json,application/json">
+    </div>
+    <p>Download a backup first. Importing menus replaces menu assignments and marks existing products unavailable, while preserving them for order history. Storefront changes are saved as a draft and must be published separately.</p>
+    <p>A storefront featuring a product requires menu data in the same import. Existing published featured products must be removed before replacing menus.</p>
+    <div class="merchant-data-actions">
+      <button type="button" class="btn blue" id="merchant-data-preview">Preview import</button>
+      <button type="button" class="btn red" id="merchant-data-import" disabled>Confirm import</button>
+    </div>
+    <div id="merchant-data-status" role="status" aria-live="polite"></div>
+    <div id="merchant-data-summary"></div>
+  </div>
+  <div class="modal-footer">
+    <button type="button" class="modal-close btn-flat">Close</button>
+  </div>
+</section>
+
 <!-- Keep your existing JavaScript block from earlier down here unchanged -->
 <script src="/apps/neighborhub/js/store-hours-editor.js"></script>
 <script src="/apps/neighborhub/js/merchant-image-picker.js"></script>
+<script src="/apps/neighborhub/js/merchant-data-transfer.js" defer></script>
 <script>
   const merchantId = document.getElementById('merchant_id').value;
   const canManageSandboxMode = <?php echo $canManageSandboxMode ? 'true' : 'false'; ?>;

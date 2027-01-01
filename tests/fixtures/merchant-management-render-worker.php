@@ -14,6 +14,13 @@ $merchant = [
 $staff_roster = [];
 class Merchant
 {
+    public const MAX_ORDER_ACCEPT_TIMEOUT_MINUTES = 120;
+
+    public static function getOrderAcceptTimeoutMinutes($merchant)
+    {
+        return 5;
+    }
+
     public static function getMerchantWithGallery($id, $format)
     {
         return (object)['gallery' => [

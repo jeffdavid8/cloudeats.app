@@ -90,6 +90,37 @@ for that merchant and platform admins can open its management menu from the
 right. Other visitors can use the icon to return to the top of the page.
 Management pages and APIs continue to enforce their own access checks.
 
+### Moving merchant data between environments
+
+Merchant owners and platform administrators can use **Store Management > Data > Import / Export Data**
+to download selected general information, the storefront draft, and/or the
+product and menu catalog as a versioned JSON file. General information includes
+hours, address, coordinates, contact details, delivery settings, and the order
+acceptance timeout. Payment settings, credentials, operational status, sandbox
+mode, staff, customers, and orders are excluded. Product metadata is included:
+review it for sensitive information before sharing the file.
+
+On the destination merchant, download a backup of the selected sections first,
+then select the JSON file and preview the import. The preview validates the file
+without committing changes, reports which sections and menu counts will change,
+and warns about image URLs the browser cannot check or load. Confirmation is
+bound to the previewed file and destination state; if either changes, preview
+again. The import is transactional.
+
+Menu imports replace existing menus and mark existing products unavailable
+without deleting them, preserving order references. The import is blocked while
+the published storefront features an existing product. Remove that block and
+publish before importing. A storefront containing featured products must be
+imported together with its menu data; storefront configurations import as drafts
+and must be published separately. Existing draft product references may need
+updating after a menu-only import.
+
+Images are references to existing URLs, not copies of image files. Source and
+destination must both be able to access them; deleting a shared source image can
+affect the destination. The browser checks up to 100 Google Cloud Storage URLs;
+other URLs and any remaining images are reported as unchecked. Files and
+transfer requests are limited to 5 MB.
+
 ### Phase 2: Storefront data model
 
 Create a dedicated `neighborhub_merchant_storefronts` table rather than storing

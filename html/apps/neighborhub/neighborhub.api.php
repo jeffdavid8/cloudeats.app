@@ -16,8 +16,18 @@ $db = App::getInstance('neighborhub')->db;
 
 $decodedJson = [];
 
-// 2. Safely capture the raw body stream
-$input = file_get_contents('php://input');
+// Transfer requests are limited before their body is decoded.
+$transferActions = ['merchant_data_export', 'merchant_data_preview', 'merchant_data_import'];
+$transferLimit = 5 * 1024 * 1024;
+if (in_array($_GET['action'] ?? null, $transferActions, true)) {
+  $input = file_get_contents('php://input', false, null, 0, $transferLimit + 1);
+  if ($input === false || strlen($input) > $transferLimit) {
+    http_response_code(413);
+    exit(json_encode(['success' => false, 'error' => 'The transfer request exceeds the 5 MB limit.']));
+  }
+} else {
+  $input = file_get_contents('php://input');
+}
 
 // 3. Only attempt json_decode if data starts with a valid JSON curly bracket
 if (!empty($input) && strpos(trim($input), '{') === 0) {
@@ -172,6 +182,11 @@ try {
       break;
     case 'get_merchant_storefront':
       handle_get_merchant_storefront($request);
+      break;
+    case 'merchant_data_export':
+    case 'merchant_data_preview':
+    case 'merchant_data_import':
+      handle_merchant_data_transfer($action, $decodedJson, strlen($input));
       break;
     case 'get_merchant_operational_status':
       handle_get_merchant_operational_status($request);
@@ -2371,6 +2386,74 @@ function handle_customer_delivery_locations(array $data, bool $write): void
   send_json_response(['success' => true, 'locations' => $updatedLocations, 'version' => hash('sha256', (string)$updated['delivery_locations'])]);
 }
 
+
+function handle_merchant_data_transfer(string $action, array $request, int $bodySize): void
+{
+  if (($_GET['action'] ?? null) !== $action) {
+    send_json_response(['success' => false, 'error' => 'The action must be specified in the URL.'], 400);
+  }
+  if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+    send_json_response(['success' => false, 'error' => 'POST is required.'], 405);
+  }
+  if (!validate_csrf_request()) {
+    send_json_response(['success' => false, 'error' => 'Invalid security token.'], 403);
+  }
+  if ($bodySize > 5 * 1024 * 1024) {
+    send_json_response(['success' => false, 'error' => 'The data file exceeds the 5 MB limit.'], 413);
+  }
+  $merchantId = filter_var($request['merchant_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+  $userId = (int)($_SESSION['user']['id'] ?? 0);
+  if (!$merchantId || !$userId) {
+    send_json_response(['success' => false, 'error' => 'A valid merchant is required.'], 400);
+  }
+  ensure_merchant_access($userId, $merchantId, ['owner', 'admin']);
+  $sections = $request['sections'] ?? null;
+  if (!is_array($sections) || !array_is_list($sections)) {
+    send_json_response(['success' => false, 'error' => 'Select the data sections.'], 400);
+  }
+  $app = App::getInstance('neighborhub');
+  $app->includeModel('merchant');
+  $app->includeModel('merchantstorefront');
+  $app->includeClass('MerchantDataTransfer');
+  $transfer = new MerchantDataTransfer($app->db);
+  $isAdmin = !empty($_SESSION['user']['is_admin']) || !empty($app->user->is_admin);
+  try {
+    if ($action === 'merchant_data_export') {
+      header('Cache-Control: no-store');
+      send_json_response(['success' => true, 'file' => $transfer->export($merchantId, $sections)]);
+    }
+    $file = $request['file'] ?? null;
+    if (!is_array($file)) {
+      throw new InvalidArgumentException('Select a valid merchant data file.');
+    }
+    $binding = hash('sha256', json_encode([$merchantId, $userId, $sections, $file], JSON_THROW_ON_ERROR));
+    if ($action === 'merchant_data_preview') {
+      unset($_SESSION['merchant_data_preview']);
+      $result = $transfer->process($merchantId, $file, $sections, $userId, $isAdmin, true);
+      $token = bin2hex(random_bytes(32));
+      $_SESSION['merchant_data_preview'] = [
+        'token' => $token,
+        'binding' => $binding,
+        'fingerprint' => $result['fingerprint'],
+        'expires' => time() + 1800,
+      ];
+      send_json_response(['success' => true, 'summary' => $result['summary'], 'preview_token' => $token]);
+    }
+    $preview = $_SESSION['merchant_data_preview'] ?? null;
+    unset($_SESSION['merchant_data_preview']);
+    $token = $request['preview_token'] ?? '';
+    if (!is_array($preview) || !is_string($token) || $preview['expires'] < time() ||
+      !hash_equals($preview['token'], $token) || !hash_equals($preview['binding'], $binding)) {
+      throw new InvalidArgumentException('Preview the same file and selection again before importing.');
+    }
+    $result = $transfer->process($merchantId, $file, $sections, $userId, $isAdmin, false, $preview['fingerprint']);
+    send_json_response(['success' => true, 'summary' => $result['summary'], 'message' => 'Merchant data imported.']);
+  } catch (InvalidArgumentException $e) {
+    send_json_response(['success' => false, 'error' => $e->getMessage()], 400);
+  } catch (JsonException $e) {
+    send_json_response(['success' => false, 'error' => 'The data file contains invalid JSON.'], 400);
+  }
+}
 
 function handle_get_merchant_operational_status(array $request): void
 {
